@@ -9,15 +9,14 @@ from executor.errors import ExecutorToolError
 from executor.tools.edit import edit
 from executor.tools.read import read
 from executor.tools.write import write
-from server.agent import compaction as compaction_module
 from server.agent import turns as turns_module
 from server.agent.file_ledger import SeenFile, _merge_coverage
 from server.agent.runtime import AgentRuntime
 from shared.tools import ToolResult
 from tests.unit.gateway.agent_fakes import (
     AllowApprovals,
+    FeedbackExecutor,
     Provider,
-    ScriptedExecutor,
     call,
     final_turn,
     make_request,
@@ -27,78 +26,6 @@ from tests.unit.gateway.agent_fakes import (
     tool_contents,
     tools_turn,
 )
-
-
-class FeedbackExecutor(ScriptedExecutor):
-    """A minimal session context, reads with chosen fields, and an optional status failure."""
-
-    def __init__(
-        self, *, read_data: dict | None = None, status_ok: bool = True, read_bytes: int = 20
-    ) -> None:
-        super().__init__(read_bytes)
-        self.read_data = read_data or {}
-        self.status_ok = status_ok
-
-    async def status(self):
-        return {"workspace_id": "workspace", "environment": {}}
-
-    async def workspace_snapshot(self):
-        return {}
-
-    async def execute(self, request):
-        self.requests.append(request)
-        if request.tool == "read":
-            data = {
-                "path": request.arguments["path"],
-                "sha256": "a" * 64,
-                "byte_offset": 0,
-                "truncated": False,
-                **self.read_data,
-            }
-            data.setdefault("size_bytes", 100)
-            data.setdefault("start_line", 1)
-            data.setdefault("end_line", 10)
-            data.setdefault("line_count", 10)
-            return ToolResult(request.request_id, True, output="x" * self.read_bytes, data=data)
-        if request.tool == "status":
-            if not self.status_ok:
-                return ToolResult(
-                    request.request_id,
-                    False,
-                    output="status unavailable",
-                    error_code="io.internal",
-                )
-            return ToolResult(
-                request.request_id,
-                True,
-                output="status: 1 created, 0 modified, 0 deleted, 0 mode changes (1 total)",
-                data={
-                    "counts": {
-                        "created": 1,
-                        "modified": 0,
-                        "deleted": 0,
-                        "permission_changes": 0,
-                    },
-                    "total_known": 1,
-                    "changes": [{"path": "new.py", "operation": "create"}],
-                },
-            )
-        if request.tool in {"write", "edit"}:
-            return ToolResult(
-                request.request_id,
-                True,
-                output="ok",
-                data={
-                    "path": request.arguments["path"],
-                    "mode": request.arguments.get("mode", "replace"),
-                    "old_sha256": "a" * 64,
-                    "new_sha256": "b" * 64,
-                    "size_bytes": 10,
-                    "appended_bytes": 0,
-                    "workspace_status": {"staged": True, "created": [], "modified": ["a"]},
-                },
-            )
-        return ToolResult(request.request_id, True, output="ok", data={})
 
 
 class RealToolsExecutor(FeedbackExecutor):
@@ -460,56 +387,6 @@ def test_a_truncated_read_error_names_the_limit_and_size(monkeypatch) -> None:
     content = tool_contents(provider.payloads[-1])[-1]
     assert content.startswith("error tool.invalid_arguments:")
     assert "model output limit" in content and "argument bytes received" in content
-
-
-def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
-    # A 32,000-token window compacts on the eighth check, one summary request below its
-    # 16,000-token effective mark.
-    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
-    executor = FeedbackExecutor(read_bytes=6_000)
-    turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
-    turns.insert(7, final_turn("Objective: finish.\nNext steps: read f6."))
-    provider, events, _saved, _runtime = run(
-        monkeypatch,
-        [*turns, final_turn()],
-        executor=executor,
-        request=make_request(context_limit_tokens=32_000),
-    )
-    status_requests = [item for item in executor.requests if item.tool == "status"]
-    assert len(status_requests) == 1
-    summary = provider.payloads[7]["messages"][-1]["content"]
-    assert "COMPACTION REQUEST" in summary
-    assert (
-        'Fresh staged status (application-generated; use this for "Files touched")' in summary
-    )
-    assert "1 created" in summary
-    after = provider.payloads[8]["messages"]
-    handoff = next(item for item in after if str(item.get("content", "")).startswith("HANDOFF"))
-    assert "Fresh staged status (application-generated):" in handoff["content"]
-    snapshots = of_kind(events, "context.status_snapshot")
-    assert snapshots and snapshots[0]["ok"] is True
-    assert snapshots[0]["counts"]["created"] == 1
-    assert snapshots[0]["bytes"] <= 4_000
-
-
-def test_a_failed_status_call_does_not_fail_compaction(monkeypatch) -> None:
-    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
-    executor = FeedbackExecutor(status_ok=False, read_bytes=6_000)
-    turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
-    turns.insert(7, final_turn("Objective: finish."))
-    provider, events, _saved, _runtime = run(
-        monkeypatch,
-        [*turns, final_turn()],
-        executor=executor,
-        request=make_request(context_limit_tokens=32_000),
-    )
-    assert "context.status_unavailable" in [kind for kind, _payload in events]
-    compactions = of_kind(events, "context.compacted")
-    assert compactions and compactions[0]["method"] == "summary"
-    assert (
-        "status unavailable; run status after compaction"
-        in provider.payloads[7]["messages"][-1]["content"]
-    )
 
 
 def test_two_identical_reads_in_one_batch_execute_once(monkeypatch) -> None:

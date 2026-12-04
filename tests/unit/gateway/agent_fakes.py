@@ -106,6 +106,78 @@ class ScriptedExecutor:
         return SimpleNamespace(operations=())
 
 
+class FeedbackExecutor(ScriptedExecutor):
+    """A minimal session context, reads with chosen fields, and an optional status failure."""
+
+    def __init__(
+        self, *, read_data: dict | None = None, status_ok: bool = True, read_bytes: int = 20
+    ) -> None:
+        super().__init__(read_bytes)
+        self.read_data = read_data or {}
+        self.status_ok = status_ok
+
+    async def status(self):
+        return {"workspace_id": "workspace", "environment": {}}
+
+    async def workspace_snapshot(self):
+        return {}
+
+    async def execute(self, request):
+        self.requests.append(request)
+        if request.tool == "read":
+            data = {
+                "path": request.arguments["path"],
+                "sha256": "a" * 64,
+                "byte_offset": 0,
+                "truncated": False,
+                **self.read_data,
+            }
+            data.setdefault("size_bytes", 100)
+            data.setdefault("start_line", 1)
+            data.setdefault("end_line", 10)
+            data.setdefault("line_count", 10)
+            return ToolResult(request.request_id, True, output="x" * self.read_bytes, data=data)
+        if request.tool == "status":
+            if not self.status_ok:
+                return ToolResult(
+                    request.request_id,
+                    False,
+                    output="status unavailable",
+                    error_code="io.internal",
+                )
+            return ToolResult(
+                request.request_id,
+                True,
+                output="status: 1 created, 0 modified, 0 deleted, 0 mode changes (1 total)",
+                data={
+                    "counts": {
+                        "created": 1,
+                        "modified": 0,
+                        "deleted": 0,
+                        "permission_changes": 0,
+                    },
+                    "total_known": 1,
+                    "changes": [{"path": "new.py", "operation": "create"}],
+                },
+            )
+        if request.tool in {"write", "edit"}:
+            return ToolResult(
+                request.request_id,
+                True,
+                output="ok",
+                data={
+                    "path": request.arguments["path"],
+                    "mode": request.arguments.get("mode", "replace"),
+                    "old_sha256": "a" * 64,
+                    "new_sha256": "b" * 64,
+                    "size_bytes": 10,
+                    "appended_bytes": 0,
+                    "workspace_status": {"staged": True, "created": [], "modified": ["a"]},
+                },
+            )
+        return ToolResult(request.request_id, True, output="ok", data={})
+
+
 class AllowApprovals:
     async def wait(self, *args, **kwargs):
         from shared.permissions import PermissionDecision
