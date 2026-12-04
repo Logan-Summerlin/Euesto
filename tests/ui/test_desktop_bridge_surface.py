@@ -79,8 +79,6 @@ SIGNALS = {
     "conflictsChanged()",
     "conversationsChanged()",
     "errorRequested(QString,QString)",
-    "fileExported(QString)",
-    "fileImported(QString)",
     "focusComposerRequested()",
     "infoRequested(QString,QString)",
     "leaveRequested(QString,QString)",

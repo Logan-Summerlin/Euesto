@@ -47,8 +47,6 @@ class DesktopBridge(QObject):
     runtimeSetupFinished = Signal(bool)
     confirmRequested = Signal(str, str, str)
     approvalRequested = Signal("QVariantMap")
-    fileExported = Signal(str)
-    fileImported = Signal(str)
     meterChanged = Signal()
     conflictsChanged = Signal()
     leaveRequested = Signal(str, str)

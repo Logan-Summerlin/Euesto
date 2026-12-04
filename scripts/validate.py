@@ -22,7 +22,19 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
-QML_FILES = ("qml/Main.qml", "qml/Sidebar.qml", "qml/Transcript.qml", "qml/Composer.qml")
+QML_FILES = tuple(
+    f"qml/{name}.qml"
+    for name in (
+        "Main",
+        "Sidebar",
+        "Transcript",
+        "Composer",
+        "ModelDialog",
+        "SettingsDialog",
+        "ApprovalDialog",
+        "ReviewDialog",
+    )
+)
 PYTHON_PACKAGES = ("PySide6", "pytest", "pytest-timeout", "ruff")
 EXECUTABLES = ("pyside6-qmllint", "docker", "docker compose", "pyinstaller")
 # Tools proven present by a ``PATH`` lookup plus the version of the distribution that ships

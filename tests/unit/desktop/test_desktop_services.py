@@ -75,8 +75,6 @@ class FakeHost(QObject):
         "approvalRequested",
         "runtimeSetupStarted",
         "runtimeSetupFinished",
-        "fileExported",
-        "fileImported",
         "meterChanged",
         "conflictsChanged",
         "leaveRequested",

@@ -222,7 +222,7 @@ class ConversationService(QObject):
         self.show_archived = False
         self.search_query = ""
         self.load(conversation_id)
-        self.host.fileImported.emit(path.name)
+        self.host.infoRequested.emit("Import complete", f"Imported {path.name}")
 
     def export_file(self, path: Path | None, format_name: str = "json") -> None:
         conversation = self.current()
@@ -235,7 +235,7 @@ class ConversationService(QObject):
         except (OSError, ImportExportError) as exc:
             self.host.errorRequested.emit("Export failed", str(exc))
             return
-        self.host.fileExported.emit(path.name)
+        self.host.infoRequested.emit("Export complete", f"Exported {path.name}")
 
     # -- context and usage -------------------------------------------------------------
 

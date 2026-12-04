@@ -11,7 +11,16 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-QML_COMPONENTS = ("Main.qml", "Sidebar.qml", "Transcript.qml", "Composer.qml")
+QML_COMPONENTS = (
+    "Main.qml",
+    "Sidebar.qml",
+    "Transcript.qml",
+    "Composer.qml",
+    "ModelDialog.qml",
+    "SettingsDialog.qml",
+    "ApprovalDialog.qml",
+    "ReviewDialog.qml",
+)
 
 
 def _qml(name: str) -> str:
@@ -32,17 +41,18 @@ def test_desktop_starts_qml_with_the_fusion_style_and_packages_it() -> None:
 
 
 def test_settings_load_optional_values_without_assigning_undefined() -> None:
+    settings = _qml("SettingsDialog.qml")
+    assert "function optionalText(value)" in settings
+    assert "temperature.text = optionalText(options.temperature)" in settings
+    assert "topP.text = optionalText(options.top_p)" in settings
+    assert "enabled: presetBox.currentIndex >= 0" in settings
     source = _qml("Main.qml")
-    assert "function optionalText(value)" in source
-    assert "temperature.text = optionalText(options.temperature)" in source
-    assert "topP.text = optionalText(options.top_p)" in source
     assert (
         'Shortcut { sequence: "Ctrl+Comma"; onActivated: settingsDialog.openAndLoad() }'
         in source
     )
     assert 'text: "Auto"' in source
     assert "backend.requestAutoMode(checked)" in source
-    assert "enabled: presetBox.currentIndex >= 0" in source
 
 
 def test_transcript_binds_its_model_directly_and_guards_optional_values() -> None:
@@ -90,7 +100,7 @@ def test_closing_and_switching_workspace_never_drop_staged_work_silently() -> No
 
 def test_settings_describe_workspace_instructions_and_runner_controls() -> None:
     """Plan 0.3 help text, and the runner (2.2, 2.6, 2.7) and retention (2.4) settings."""
-    source = _qml("Main.qml")
+    source = _qml("SettingsDialog.qml")
     help_text = source[source.index('objectName: "workspaceInstructionsHelp"') :][:700]
     assert "user-authored" in help_text and "32,000 characters" in help_text
     assert "AGENTS.md" in help_text and "cannot grant" in help_text
@@ -111,7 +121,7 @@ def test_composer_shows_the_run_meter_and_steers_active_runs() -> None:
     assert "backend.runMeter.text" in meter and "backend.runMeter.contextFraction" in meter
     assert "root.sendRequested(prompt.text, true)" in source
     assert "Boolean(event.modifiers & Qt.ControlModifier)" in source
-    picker = _qml("Main.qml")
+    picker = _qml("ModelDialog.qml")
     assert "modelData.priceText" in picker and "modelData.warnings" in picker
     assert '"/M est."' in picker and "95% input, 5% output, 95% cache hits" in picker
 
@@ -132,7 +142,7 @@ def test_settings_offer_the_context_compaction_threshold() -> None:
     """MODEL_CONTROLS_PLAN 1.3 with CONTEXT_COMPACTION_LIMITS_PLAN 3.1: the Conversation tab sets
     the compaction share from 5% in 1% steps with an Automatic option, and its helper text names
     both the requested mark and the fixed-context floor the gateway may raise it to."""
-    source = _qml("Main.qml")
+    source = _qml("SettingsDialog.qml")
     form = source[source.index('objectName: "compactionShare"') :][:900]
     assert "from: 5" in form and "to: 60" in form
     assert "stepSize: 1" in form and "editable: true" in form

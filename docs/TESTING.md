@@ -46,7 +46,7 @@ pytest -m "slow and not docker"
 pytest -m docker
 ruff check . && ruff format --check .
 python -m compileall -q app.py src server shared executor runner egress tests scripts
-pyside6-qmllint qml/Main.qml qml/Sidebar.qml qml/Transcript.qml qml/Composer.qml
+pyside6-qmllint qml/Main.qml qml/Sidebar.qml qml/Transcript.qml qml/Composer.qml qml/ModelDialog.qml qml/SettingsDialog.qml qml/ApprovalDialog.qml qml/ReviewDialog.qml
 python scripts/validate.py qml-smoke
 ```
 
