@@ -1,4 +1,4 @@
-"""Publication risk flags (harness plan 4.3) and manifest secret warnings (4.5)."""
+"""Publication risk flags and manifest secret warnings."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The desktop side of the workspace policy file (harness plan 4.6) and the setup offer (5.1).
+"""The desktop side of the workspace policy file and the setup offer.
 
 The policy is read from the host workspace only, takes effect only after the user confirms
 exactly what was reviewed, fails closed when invalid, and needs confirming again after any

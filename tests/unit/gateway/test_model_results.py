@@ -1,4 +1,4 @@
-"""Golden formats for the lean, plain-text model view of tool results (plan item 1.4)."""
+"""Golden formats for the lean, plain-text model view of tool results."""
 
 from __future__ import annotations
 

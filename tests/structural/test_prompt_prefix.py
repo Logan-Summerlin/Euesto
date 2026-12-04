@@ -1,4 +1,4 @@
-"""The static prefix (agent prompt plus tool schemas) stays within a fixed byte budget (1.9).
+"""The static prefix (agent prompt plus tool schemas) stays within a fixed byte budget.
 
 Adding a tool or a parameter must fit within the bound, or raise it deliberately here.
 """

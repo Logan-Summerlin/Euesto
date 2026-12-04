@@ -1,5 +1,4 @@
-"""Review, partial publication, declared checks, and policy paths in the executor
-(harness plan 3.4, 4.4, 4.5, 4.6)."""
+"""Review, partial publication, declared checks, and policy paths in the executor."""
 
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ def _reset_secret_patterns():
     configure_secret_patterns(())
 
 
-# -- 4.4 partial publication -----------------------------------------------------------------
+# -- partial publication -----------------------------------------------------------------
 
 
 def test_a_subset_publishes_only_its_files_and_the_rest_publish_later(tmp_path: Path) -> None:
@@ -81,7 +80,7 @@ def test_the_review_lists_per_file_diffs_and_the_fingerprint(tmp_path: Path) -> 
     assert review["fingerprint"] == service.workspace_status()["fingerprint"]
 
 
-# -- 4.6 never_publish -----------------------------------------------------------------------
+# -- never_publish -----------------------------------------------------------------------
 
 
 def test_never_publish_paths_stay_staged_and_are_reported(tmp_path: Path) -> None:
@@ -122,7 +121,7 @@ def test_invalid_never_publish_globs_fail_closed(pattern) -> None:
         validate_publish_globs([pattern])
 
 
-# -- 4.5 blocked secret names ----------------------------------------------------------------
+# -- blocked secret names ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -193,7 +192,7 @@ def test_a_command_cannot_stage_a_secret_file(tmp_path: Path) -> None:
     assert service.manifest("run", "approval").operations == ()
 
 
-# -- 3.4 declared checks ---------------------------------------------------------------------
+# -- declared checks ---------------------------------------------------------------------
 
 
 @pytest.mark.posix

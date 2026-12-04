@@ -95,7 +95,7 @@ def test_status_excludes_secret_metadata_and_checkpoint_content(tmp_path: Path) 
     ]
     assert reported == ["a.txt", "a.txt"]
     assert "secret" not in result.output and ".local-chat" not in result.output
-    # Investigation may review staged changes from a Plan run (3.6); it stays read-only.
+    # Investigation may review staged changes from a Plan run; it stays read-only.
     reviewed = run_tool(service, "status", mode="plan")
     assert reviewed.ok and "a.txt" in reviewed.output and "secret" not in reviewed.output
     denied = run_tool(service, "status", {"paths": [".env"]})

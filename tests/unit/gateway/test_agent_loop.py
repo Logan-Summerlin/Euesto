@@ -1,4 +1,4 @@
-"""Scripted-provider scenarios for the parent agent loop (harness plan Phases 0 and 1)."""
+"""Scripted-provider scenarios for the parent agent loop."""
 
 from __future__ import annotations
 
@@ -27,11 +27,13 @@ from tests.unit.gateway.agent_fakes import (
     tools_turn,
 )
 
-# -- 0.1 per-result bounds ----------------------------------------------------------------
+# -- per-result bounds ----------------------------------------------------------------
 
 
-def test_a_long_run_past_the_old_run_allowance_still_gets_full_results(monkeypatch) -> None:
-    # 30 reads of 20,000 bytes is 600,000 bytes: past the old 512,000-byte run allowance.
+def test_a_long_run_keeps_every_result_whole_while_the_working_set_holds_them(
+    monkeypatch,
+) -> None:
+    # 30 reads of 20,000 bytes is 600,000 bytes of results, none of them cut.
     turns = [
         tools_turn(call(f"r{index}", "read", {"path": f"f{index}.py"})) for index in range(30)
     ]
@@ -90,7 +92,7 @@ def test_read_requests_are_clamped_to_the_read_result_cap(monkeypatch) -> None:
     assert "capped at 31,000 by the coding profile" in tool_contents(provider.payloads[-1])[0]
 
 
-# -- 0.2 prompt -----------------------------------------------------------------------------
+# -- prompt -----------------------------------------------------------------------------
 
 
 def test_the_first_system_message_is_the_static_prompt_and_run_started_records_it(
@@ -105,7 +107,7 @@ def test_the_first_system_message_is_the_static_prompt_and_run_started_records_i
         assert value not in first["content"]
 
 
-# -- 0.3 workspace instructions ------------------------------------------------------------
+# -- workspace instructions ------------------------------------------------------------
 
 
 def test_saved_workspace_instructions_reach_the_model(monkeypatch) -> None:
@@ -118,7 +120,7 @@ def test_saved_workspace_instructions_reach_the_model(monkeypatch) -> None:
     assert "UNTRUSTED WORKSPACE INSTRUCTIONS" in context and "Run the fast checks." in context
 
 
-# -- 0.4 retries ----------------------------------------------------------------------------
+# -- retries ----------------------------------------------------------------------------
 
 
 def test_transient_provider_errors_are_retried_with_the_identical_payload(monkeypatch) -> None:
@@ -144,7 +146,7 @@ def test_a_non_retryable_provider_error_fails_the_run(monkeypatch) -> None:
     assert kinds(events)[-1] == "run.failed" and "model.retry" not in kinds(events)
 
 
-# -- 0.8 narration and steering -----------------------------------------------------------
+# -- narration and steering -----------------------------------------------------------
 
 
 def test_text_beside_tool_calls_is_journaled_as_narration(monkeypatch) -> None:
@@ -184,7 +186,7 @@ def test_steering_joins_before_the_next_turn_and_never_inside_a_tool_exchange(
     assert runtime.is_active("run-1") is False
 
 
-# -- 1.1 usage accounting -----------------------------------------------------------------
+# -- usage accounting -----------------------------------------------------------------
 
 
 def test_turn_usage_and_unexpected_misses_are_journaled(monkeypatch) -> None:
@@ -208,7 +210,7 @@ def test_turn_usage_and_unexpected_misses_are_journaled(monkeypatch) -> None:
     assert completed["session"]["tool_calls"] == 2
 
 
-# -- 1.2 cache-stable layout ----------------------------------------------------------------
+# -- cache-stable layout ----------------------------------------------------------------
 
 
 def _assert_extends(previous: bytes, current: bytes) -> None:
@@ -335,7 +337,7 @@ def test_cache_breakpoints_only_for_providers_that_need_them(model, expected) ->
     assert messages[2] == {"role": "user", "content": "go"}  # history is never modified
 
 
-# -- 1.4 hashes and re-reads --------------------------------------------------------------
+# -- hashes and re-reads --------------------------------------------------------------
 
 
 def test_the_gateway_fills_the_last_seen_hash_into_edits(monkeypatch) -> None:
@@ -375,7 +377,7 @@ def test_an_unchanged_re_read_is_a_one_line_note_while_the_result_is_live(monkey
     )
 
 
-# -- 1.8 output discipline ------------------------------------------------------------------
+# -- output discipline ------------------------------------------------------------------
 
 
 def test_reasoning_effort_and_the_length_note(monkeypatch) -> None:
@@ -395,7 +397,7 @@ def test_reasoning_effort_and_the_length_note(monkeypatch) -> None:
     )
 
 
-# -- 3.2 thinking levels --------------------------------------------------------------------
+# -- thinking levels --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -469,7 +471,7 @@ def test_a_level_with_no_lower_step_fails_without_a_retry(monkeypatch) -> None:
     assert kinds(events)[-1] == "run.failed"
 
 
-# -- 1.7 snapshot ---------------------------------------------------------------------------
+# -- snapshot ---------------------------------------------------------------------------
 
 
 def test_the_workspace_snapshot_is_in_the_first_request(monkeypatch) -> None:

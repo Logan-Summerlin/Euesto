@@ -1,5 +1,5 @@
-"""Gateway endpoints for saved rules (harness plan 4.2), the review pane and partial
-publication (4.4), and declared checks tied to the staged fingerprint (3.4)."""
+"""Gateway endpoints for saved rules, the review pane and partial publication, and declared
+checks tied to the staged fingerprint."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def request(gateway: GatewayService, method: str, path: str, body=None) -> httpx
     return asyncio.run(call())
 
 
-# -- 4.2 rules -------------------------------------------------------------------------------
+# -- rules -------------------------------------------------------------------------------
 
 
 def test_a_command_prefix_rule_means_exactly_that_prefix() -> None:
@@ -175,7 +175,7 @@ def test_the_rules_endpoint_adds_lists_disables_and_deletes(tmp_path: Path) -> N
     assert len(request(gateway, "GET", "/v1/permissions?workspace_id=w").json()["rules"]) == 1
 
 
-# -- 4.4 review and partial publication ------------------------------------------------------
+# -- review and partial publication ------------------------------------------------------
 
 
 def test_the_review_endpoint_shows_diffs_and_a_subset_publishes_alone(tmp_path: Path) -> None:
@@ -205,7 +205,7 @@ def test_the_review_endpoint_shows_diffs_and_a_subset_publishes_alone(tmp_path: 
     assert executor.workspace_status()["modified"] == ["a.py"]
 
 
-# -- 3.4 declared checks ---------------------------------------------------------------------
+# -- declared checks ---------------------------------------------------------------------
 
 
 @pytest.mark.posix

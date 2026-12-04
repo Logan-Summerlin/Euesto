@@ -42,7 +42,7 @@ MODEL_TOOL_NAMES = CANONICAL_TOOLS + (
     "fetch_url",
 )
 READ_ONLY_TOOLS = frozenset({"read", "grep", "find", "ls"})
-# Plan: the four reads plus the two gateway tools that never touch the workspace (3.2, 3.6).
+# Plan mode: the four reads plus the two gateway tools that never touch the workspace.
 PLAN_MODE_TOOLS = READ_ONLY_TOOLS | {"investigate_repository", "update_plan"}
 # Requests a plan-mode run may send to the executor: the reads, and status for investigation.
 PLAN_EXECUTOR_REQUESTS = READ_ONLY_TOOLS | {"status"}

@@ -146,7 +146,7 @@ def test_rebase_endpoint_forwards_only_well_formed_conflict_resolutions(tmp_path
 def test_staged_publication_endpoint_takes_only_a_path_selection_and_waits_for_runs(
     tmp_path: Path,
 ) -> None:
-    """Persistent staged work (plan 2.4) publishes through the same reviewed manifest."""
+    """Persistent staged work publishes through the same reviewed manifest."""
     service = _service(tmp_path, _Runtime(set()))
     requested: list[tuple[str, list[str] | None]] = []
     real = service.staged_publication

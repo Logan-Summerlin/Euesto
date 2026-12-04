@@ -1,4 +1,4 @@
-"""Live checks for the executor/runner split (plan items 2.1-2.4, 2.7; docs/ARCHITECTURE.md).
+"""Live checks for the executor/runner split (docs/ARCHITECTURE.md).
 
 Runs only in the container tier with Docker and the disposable fixtures from
 ``scripts/docker-fixtures.sh``. The isolation checks run *inside a command* the runner's own

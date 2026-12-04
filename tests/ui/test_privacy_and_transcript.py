@@ -230,7 +230,7 @@ def test_agent_worker_delivers_one_answer_and_drops_large_transport_events() -> 
         lambda text, usage, cancelled: completions.append((text, usage, cancelled))
     )
     worker.run()
-    # Running usage totals reach the run meter (plan 0.8); large tool output does not.
+    # Running usage totals reach the run meter; large tool output does not.
     assert [event.type for event in desktop_events] == ["tool.requested", "usage.updated"]
     assert completions == [("hello", {"tokens": 9}, False)]
 

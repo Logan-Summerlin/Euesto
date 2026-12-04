@@ -103,7 +103,7 @@ def test_run_status_and_usage_summary_use_the_same_wording() -> None:
 
     assert status == "Done · 1,234 tokens · 5 cached (<1% of input) · $0.001200"
     assert summary == "1,234 tokens · 5 cached (<1% of input) · $0.001200"
-    # The cache hit rate (plan 1.1) is the cached share of input tokens.
+    # The cache hit rate is the cached share of input tokens.
     assert "800 cached (80% of input)" in GenerationController.format_usage(
         {"prompt_tokens": 1_000, "cached_tokens": 800}, cancelled=True
     )

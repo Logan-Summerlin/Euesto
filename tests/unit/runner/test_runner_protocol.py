@@ -1,4 +1,4 @@
-"""The runner command server's protocol and bounds (plan item 2.1)."""
+"""The runner command server's protocol and bounds."""
 
 from __future__ import annotations
 

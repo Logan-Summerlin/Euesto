@@ -1,4 +1,4 @@
-"""Drive the close/switch-workspace dialog in ``qml/Main.qml`` through the real bridge (0.6)."""
+"""Drive the close/switch-workspace dialog in ``qml/Main.qml`` through the real bridge."""
 
 from __future__ import annotations
 

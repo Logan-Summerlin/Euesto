@@ -70,7 +70,7 @@ def test_json_round_trip_preserves_tree_active_branch_and_usage(tmp_path: Path) 
     target.close()
 
 
-def test_json_round_trip_preserves_v05_compactions_and_run_events(tmp_path: Path) -> None:
+def test_json_round_trip_preserves_compactions_and_run_events(tmp_path: Path) -> None:
     storage = Storage(tmp_path / "source.sqlite3")
     conversation_id = _branched_conversation(storage)
     leaf = storage.get_conversation(conversation_id).active_leaf_id

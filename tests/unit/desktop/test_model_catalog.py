@@ -78,7 +78,7 @@ def test_picker_warns_on_small_windows_and_missing_cached_prices() -> None:
 
 
 def test_blended_estimate_uses_the_95_5_95_mix() -> None:
-    """Model controls 2.2: 0.9025·cached + 0.0475·prompt + 0.05·completion, per million."""
+    """The blended price: 0.9025·cached + 0.0475·prompt + 0.05·completion, per million."""
     cached = ModelOption(
         "a/cached",
         "Cached",

@@ -984,7 +984,7 @@ def _text_operation(path: str, text: str = "x\n") -> dict[str, Any]:
 
 
 def test_auto_stops_for_confirmation_at_a_flagged_batch(host, staging) -> None:
-    """Plan 4.3 / D5: Auto never publishes a host-executable, dependency, or policy change
+    """Auto never publishes a host-executable, dependency, or policy change
     without explicit confirmation; it falls back to the reviewed prompt instead."""
     service, _stopped = staging
     host.generation.auto_mode = True
@@ -1022,7 +1022,7 @@ def test_required_checks_gate_only_auto_publication(host, staging) -> None:
 
 
 def test_review_selection_publishes_only_the_selected_paths(host, staging) -> None:
-    """Plan 4.4: the review pane keeps the user's choices and publishes a partial selection."""
+    """The review pane keeps the user's choices and publishes a partial selection."""
     service, _stopped = staging
     calls: list[tuple[str, tuple[str, ...] | None]] = []
     service._start_action = lambda action, *_args, paths=None, **_kwargs: calls.append(
@@ -1062,7 +1062,7 @@ def test_review_selection_publishes_only_the_selected_paths(host, staging) -> No
     assert service.review_view() == {"open": False}
 
 
-# -- context compaction threshold (MODEL_CONTROLS_PLAN 1.5) -----------------------------------
+# -- context compaction threshold -----------------------------------
 
 
 def _large_window_catalog() -> SimpleNamespace:
@@ -1153,7 +1153,7 @@ def test_manual_compaction_and_inspection_follow_the_saved_threshold(
     assert "Effective mark on the last run: Not journaled yet" in text
 
     # Once a run has journaled its effective mark, inspection reports that instead of restating
-    # the submission limit (CONTEXT_COMPACTION_LIMITS_PLAN 3.6).
+    # the submission limit.
     storage.save_run_event(
         conversation.id,
         SimpleNamespace(

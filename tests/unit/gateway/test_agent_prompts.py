@@ -1,4 +1,4 @@
-"""The gateway-owned agent prompts: offered tools only, static, and bounded (items 0.2, 1.9)."""
+"""The gateway-owned agent prompts: offered tools only, static, and bounded."""
 
 from __future__ import annotations
 

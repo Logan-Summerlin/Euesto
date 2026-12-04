@@ -4,7 +4,7 @@ This document owns the test tiers, the validator, the required checks, and the C
 
 ## Test levels
 
-- **Unit** tests exercise one module or operation with temporary workspaces and fakes. They live in `tests/unit/<domain>/` (`desktop`, `egress`, `executor`, `gateway`, `publication`, `shared`).
+- **Unit** tests exercise one module or operation with temporary workspaces and fakes. They live in `tests/unit/<domain>/` (`desktop`, `egress`, `executor`, `gateway`, `publication`, `runner`, `shared`).
 - **Contract** tests pin documented protocols, schemas, tool names, modes, and limits.
 - **Integration** tests cross the gateway, executor, staging, and publication boundaries.
 - **Security** tests cover containment, link and device handling, privilege, network, and publication rules.

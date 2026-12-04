@@ -1,4 +1,4 @@
-"""The workspace policy file (harness plan 4.6) and registry allowlist additions (5.2)."""
+"""The workspace policy file and its registry allowlist additions."""
 
 from __future__ import annotations
 

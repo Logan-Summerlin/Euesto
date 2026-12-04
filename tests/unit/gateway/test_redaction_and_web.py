@@ -1,4 +1,4 @@
-"""Secret redaction (harness plan 4.5) and documentation tools (5.4) in the gateway."""
+"""Secret redaction and the documentation tools in the gateway."""
 
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ def test_investigation_results_are_redacted(monkeypatch) -> None:
     assert redacted and redacted[0]["kinds"] == {"github_token": 1}
 
 
-# -- 5.4 documentation tools -----------------------------------------------------------------
+# -- documentation tools -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

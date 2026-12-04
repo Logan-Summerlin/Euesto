@@ -1,5 +1,5 @@
 """Desktop selection of the Agent approval tier (prompt / sandbox / auto) and the session
-network mode (harness plan 4.1, 5.3)."""
+network mode."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Persistent staging (plan 2.4/2.5) and unwedged staging after a symlink (plan 0.7)."""
+"""Persistent staging, and staging that stays usable after a symlink."""
 
 from __future__ import annotations
 

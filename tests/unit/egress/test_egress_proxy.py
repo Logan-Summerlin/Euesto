@@ -200,7 +200,7 @@ def test_default_compose_profile_is_unchanged_and_the_overlay_is_isolated() -> N
     assert "network_mode: !reset null" in overlay_runner
     assert "egress-internal:" in overlay_runner and "egress-external" not in overlay_runner
     assert "dns:\n      - 127.0.0.1" in overlay_runner
-    # /work is exec in every profile (plan 2.3), so the overlay no longer overrides mounts.
+    # /work is exec in every profile, so the overlay no longer overrides mounts.
     assert "tmpfs" not in overlay_runner and "tmpfs" not in overlay_executor
     assert "noexec" in _block(base, "  executor:")
     assert 'profiles: ["agent"]' in proxy and "ports:" not in proxy

@@ -91,6 +91,7 @@ For script-managed developer runtimes, `./scripts/dev-up.ps1 -Workspace <path> -
 ## Verification
 
 - `tests/unit/egress/test_egress_proxy.py` — policy decisions, public-address resolution, a live tunnel through the proxy, audit entries for allowed/denied requests, rate limiting, Bash environment, the overlay only for the `registries` mode, and a check that `docker/compose.yaml` still renders the executor and runner with `network_mode: none` and no egress service, and that the overlay attaches only the runner.
-- `tests/unit/desktop/test_setup_phase.py` — setup settings and policy validation, the setup container's Compose wiring (no `/source`, state, or socket), isolated and full mounts, the setup command and environment, and audit parsing and bounding.
+- `tests/unit/desktop/test_setup_phase.py` — setup settings and policy validation, the setup container's Compose wiring (no `/source`, state, or socket), isolated and full mounts, and audit parsing and bounding.
+- `tests/unit/runner/test_runner_setup.py` — the setup command and its environment.
 - `tests/unit/desktop/test_policy_service.py` — the setup offer at first start and after a lockfile change, and the policy confirmation that gates the `registries` mode.
 - `tests/docker/test_egress_profile.py` (container tier) — with the overlay, `pip install six` succeeds inside the runner through the proxy, `https://example.com` is refused and logged, a direct connection fails, isolated setup installs a package without seeing a source file while the agent's runner stays offline, and the default profile renders the executor and runner with `network_mode: none`.

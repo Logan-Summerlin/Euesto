@@ -167,7 +167,7 @@ def test_the_default_prompt_budget_is_the_200k_class_window() -> None:
     assert AgentRunRequest.from_dict(legacy).context_limit_tokens == 160_000
 
 
-# -- user compaction threshold (MODEL_CONTROLS_PLAN 1.5) -----------------------------------
+# -- user compaction threshold -----------------------------------
 
 
 def request_with_threshold(window: int, threshold: int | None) -> AgentRunRequest:
@@ -245,7 +245,7 @@ def test_out_of_range_thresholds_are_rejected(bad) -> None:
         request_with_threshold(1_048_576, bad)
 
 
-# -- the effective mark and the fixed-context floor (CONTEXT_COMPACTION_LIMITS_PLAN 3.2) -------
+# -- the effective mark and the fixed-context floor -------
 
 
 def prefix_messages(tokens: int) -> list[dict[str, str]]:

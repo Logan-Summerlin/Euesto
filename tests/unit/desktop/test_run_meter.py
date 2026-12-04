@@ -1,4 +1,4 @@
-"""The live run meter (plan 0.8 and 1.1): folded from the gateway's run events."""
+"""The live run meter, folded from the gateway's run events."""
 
 from src.run_meter import RunMeter
 

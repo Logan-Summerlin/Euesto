@@ -1,4 +1,4 @@
-"""Fixture output for each reduction parser, including truncated and interleaved output (1.6)."""
+"""Fixture output for each reduction parser, including truncated and interleaved output."""
 
 from __future__ import annotations
 

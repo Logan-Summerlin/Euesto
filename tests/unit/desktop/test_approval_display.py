@@ -1,4 +1,4 @@
-"""Approval prompts (harness plan 4.7, 4.3, 4.5, 5.4): what the user sees before deciding."""
+"""Approval prompts: what the user sees before deciding."""
 
 from __future__ import annotations
 

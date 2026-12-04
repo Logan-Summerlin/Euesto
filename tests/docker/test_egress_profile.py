@@ -124,7 +124,7 @@ def test_allowlisted_pip_install_succeeds_and_other_hosts_are_refused_and_logged
 def test_isolated_setup_installs_without_seeing_source_and_the_agent_stays_offline(
     tmp_path: Path,
 ) -> None:
-    """Plan 5.1: setup installs a package through the proxy; isolated setup never sees a
+    """Setup installs a package through the proxy; isolated setup never sees a
     source file; afterwards the agent's runner has the package and still no network."""
     from src.runtime.setup import setup_mounts
 

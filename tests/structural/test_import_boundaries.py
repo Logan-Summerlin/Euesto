@@ -44,7 +44,7 @@ def test_egress_proxy_is_standalone_standard_library_code() -> None:
 
 
 def test_runner_is_standalone_standard_library_code() -> None:
-    """The runner image carries only ``runner/``, so it may import nothing else (plan 2.1)."""
+    """The runner image carries only ``runner/``, so it may import nothing else."""
     import sys
 
     for path in (ROOT / "runner").rglob("*.py"):

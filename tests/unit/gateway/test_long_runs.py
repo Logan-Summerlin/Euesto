@@ -1,7 +1,7 @@
-"""Scripted-provider scenarios for long runs (harness plan Phase 3).
+"""Scripted-provider scenarios for long runs.
 
-``update_plan`` (3.2), budget wind-down and continuation (3.3), loop resilience for smaller
-models (3.5), and read-only delegation from Plan mode (3.6).
+``update_plan``, budget wind-down and continuation, loop resilience for smaller models, and
+read-only delegation from Plan mode.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def raw_call(call_id: str, name: str, raw_arguments: str) -> dict:
     }
 
 
-# -- 3.2 update_plan -------------------------------------------------------------------------
+# -- update_plan -------------------------------------------------------------------------
 
 
 def test_the_first_call_sets_the_plan_and_later_calls_update_steps_by_id() -> None:
@@ -175,7 +175,7 @@ def test_the_plan_survives_a_resume_and_is_offered_in_plan_mode(monkeypatch) -> 
     assert tool_contents(provider.payloads[-1])[-1] == "plan: 1/1 done"
 
 
-# -- 3.5 loop resilience ------------------------------------------------------------------
+# -- loop resilience ------------------------------------------------------------------
 
 
 def test_malformed_json_and_schema_violations_get_one_line_corrections(monkeypatch) -> None:
@@ -251,7 +251,7 @@ def test_turns_without_progress_end_in_a_wind_down(monkeypatch) -> None:
     assert ("model.delta", {"text": "I was going in circles."}) in events
 
 
-# -- 3.3 wind-down and continuation -------------------------------------------------------
+# -- wind-down and continuation -------------------------------------------------------
 
 
 def test_a_warning_note_is_added_once_at_85_percent(monkeypatch) -> None:
@@ -512,7 +512,7 @@ def test_a_bash_call_with_under_a_second_left_winds_the_run_down(monkeypatch) ->
     assert [request.tool for request in executor.requests] == []
 
 
-# -- 3.6 investigation from Plan ----------------------------------------------------------
+# -- investigation from Plan ----------------------------------------------------------
 
 
 def test_plan_mode_can_delegate_an_investigation(monkeypatch) -> None:

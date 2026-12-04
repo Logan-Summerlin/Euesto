@@ -271,7 +271,7 @@ def test_read_rejects_paths_hidden_from_find_grep_and_ls(tmp_path: Path) -> None
 
 
 def test_broker_refuses_paths_the_workspace_policy_never_publishes(tmp_path: Path) -> None:
-    """Plan 4.6: ``never_publish`` is enforced by the desktop broker itself, so no manifest,
+    """``never_publish`` is enforced by the desktop broker itself, so no manifest,
     selection, or Auto session can write those paths to the host."""
     workspace = tmp_path / "projects" / "new-project"
     workspace.mkdir(parents=True)

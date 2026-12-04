@@ -1,4 +1,4 @@
-"""The three-position Agent approval policy: prompt, sandbox, auto (harness plan 4.1)."""
+"""The three-position Agent approval policy: prompt, sandbox, auto."""
 
 from __future__ import annotations
 

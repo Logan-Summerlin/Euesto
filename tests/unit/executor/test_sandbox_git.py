@@ -1,4 +1,4 @@
-"""Git history in the sandbox (plan item 2.6)."""
+"""Git history in the sandbox."""
 
 from __future__ import annotations
 

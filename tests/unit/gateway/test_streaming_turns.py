@@ -1,4 +1,4 @@
-"""Streamed agent turns and their timeouts (harness plan 3.1)."""
+"""Streamed agent turns and their timeouts."""
 
 from __future__ import annotations
 

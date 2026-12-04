@@ -206,7 +206,7 @@ def test_a_run_is_terminal_once_its_state_is(tmp_path: Path) -> None:
     journal.close()
 
 
-def test_agent_endpoint_requires_configured_v04_executor(tmp_path: Path) -> None:
+def test_agent_endpoint_requires_a_configured_executor(tmp_path: Path) -> None:
     async def scenario() -> None:
         cfg = config(tmp_path)
         service = GatewayService(cfg, provider_factory=FakeProvider)
@@ -319,7 +319,7 @@ def test_log_redaction_removes_authorization_and_openrouter_keys() -> None:
     assert output.count("[REDACTED]") == 2
 
 
-def test_v05_workspace_config_capabilities_and_permission_rule_management(
+def test_workspace_config_capabilities_and_permission_rule_management(
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
