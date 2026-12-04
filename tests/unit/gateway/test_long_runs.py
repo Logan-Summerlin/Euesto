@@ -12,9 +12,11 @@ import json
 import pytest
 
 from server.agent import budgets as budgets_module
+from server.agent.arguments import ArgumentError, validate_arguments
 from server.agent.plan import MAX_PLAN_STEPS, PlanError, PlanState
 from server.agent.runtime import AgentRuntime
 from server.config import GatewayConfig
+from server.openrouter.agent import tool_schemas
 from server.service import GatewayService
 from tests.unit.gateway.test_harness_loop import (
     AllowApprovals,
@@ -86,21 +88,30 @@ def test_a_finished_plan_starts_fresh_when_only_new_steps_are_sent() -> None:
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        ({"steps": []}, "1 to 20"),
-        ({"steps": [{"id": index, "title": "t"} for index in range(21)]}, "1 to 20"),
+        ({"steps": []}, "at least 1"),
+        ({"steps": [{"id": index, "title": "t"} for index in range(21)]}, "at most 20"),
         ({"steps": [{"id": 1, "title": "x" * 121}]}, "at most 120"),
         ({"steps": [{"id": 1}]}, "give it a title"),
-        ({"steps": [{"id": 1, "title": "t", "status": "started"}]}, "status must be one of"),
+        ({"steps": [{"id": "x" * 41, "title": "t"}]}, "1 to 40"),
+        ({"steps": [{"id": 1, "title": "t", "status": "started"}]}, "must be one of"),
         ({"steps": [{"id": 1, "title": "t"}], "note": "n" * 201}, "at most 200"),
         ({"steps": [{"id": 1, "title": "t"}, {"id": "1", "title": "u"}]}, "appears twice"),
         ({"steps": [{"id": True, "title": "t"}]}, "string or an integer"),
-        ({"steps": [{"id": 1, "title": "t", "owner": "me"}]}, "unknown step field"),
+        ({"steps": [{"id": 1, "title": "t", "owner": "me"}]}, "unknown field"),
     ],
 )
 def test_plan_bounds_hold(arguments: dict, message: str) -> None:
+    """The schema and the plan together refuse every out-of-bounds call, as the runtime runs
+    them: validation first, then ``apply``."""
+    schema = next(
+        item["function"]["parameters"]
+        for item in tool_schemas("agent", {"update_plan"})
+        if item["function"]["name"] == "update_plan"
+    )
     plan = PlanState()
     plan.apply({"steps": [{"id": "keep", "title": "Existing"}]})
-    with pytest.raises(PlanError, match=message):
+    with pytest.raises((ArgumentError, PlanError), match=message):
+        validate_arguments("update_plan", schema, arguments)
         plan.apply(arguments)
     assert [step.id for step in plan.steps] == ["keep"]
 

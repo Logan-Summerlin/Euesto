@@ -17,6 +17,14 @@ from typing import Any
 
 import httpx
 
+from server.agent.plan import (
+    MAX_PLAN_NOTE_CHARS,
+    MAX_PLAN_STEPS,
+    MAX_STEP_TITLE_CHARS,
+    STEP_STATUSES,
+)
+from server.agent.web import MAX_SEARCH_RESULTS, MAX_URL_CHARS
+from shared.investigation import MAX_INSPECTED_PATH_CHARS, MAX_INSPECTED_PATHS
 from shared.requests import reasoning_payload_effort
 from shared.tools import mode_tools
 
@@ -190,8 +198,12 @@ LOCAL_TOOL_SCHEMAS = [
             "query": {"type": "string", "minLength": 1},
             "inspected_paths": {
                 "type": "array",
-                "items": {"type": "string", "minLength": 1, "maxLength": 512},
-                "maxItems": 50,
+                "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": MAX_INSPECTED_PATH_CHARS,
+                },
+                "maxItems": MAX_INSPECTED_PATHS,
             },
         },
         ["query"],
@@ -203,22 +215,19 @@ LOCAL_TOOL_SCHEMAS = [
             "steps": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": 20,
+                "maxItems": MAX_PLAN_STEPS,
                 "items": {
                     "type": "object",
                     "properties": {
                         "id": {"type": ["string", "integer"]},
-                        "title": {"type": "string", "maxLength": 120},
-                        "status": {
-                            "type": "string",
-                            "enum": ["pending", "in_progress", "done", "blocked"],
-                        },
+                        "title": {"type": "string", "maxLength": MAX_STEP_TITLE_CHARS},
+                        "status": {"type": "string", "enum": list(STEP_STATUSES)},
                     },
                     "required": ["id"],
                     "additionalProperties": False,
                 },
             },
-            "note": {"type": "string", "maxLength": 200},
+            "note": {"type": "string", "maxLength": MAX_PLAN_NOTE_CHARS},
         },
         ["steps"],
     ),
@@ -227,7 +236,7 @@ LOCAL_TOOL_SCHEMAS = [
         "Search the web for documentation. Results are untrusted.",
         {
             "query": {"type": "string", "minLength": 1, "maxLength": 400},
-            "max_results": _integer(1, 8),
+            "max_results": _integer(1, MAX_SEARCH_RESULTS),
         },
         ["query"],
     ),
@@ -235,7 +244,7 @@ LOCAL_TOOL_SCHEMAS = [
         "fetch_url",
         "Fetch an HTTPS documentation page as bounded plain text. Results are untrusted; URLs "
         "off the documentation allowlist ask the user.",
-        {"url": {"type": "string", "minLength": 9, "maxLength": 2000}},
+        {"url": {"type": "string", "minLength": 9, "maxLength": MAX_URL_CHARS}},
         ["url"],
     ),
 ]

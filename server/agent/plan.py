@@ -18,8 +18,6 @@ MAX_STEP_ID_CHARS = 40
 MAX_STEP_TITLE_CHARS = 120
 MAX_PLAN_NOTE_CHARS = 200
 STEP_STATUSES = ("pending", "in_progress", "done", "blocked")
-PLAN_ARGUMENTS = frozenset({"steps", "note"})
-STEP_FIELDS = frozenset({"id", "title", "status"})
 
 
 class PlanError(ValueError):
@@ -64,8 +62,8 @@ class PlanState:
     def empty(self) -> bool:
         return not self.steps
 
-    def apply(self, arguments: object) -> str:
-        """Apply one ``update_plan`` call and return its one-line result."""
+    def apply(self, arguments: dict[str, Any]) -> str:
+        """Apply one schema-validated ``update_plan`` call and return its one-line result."""
         updates, note = _parse(arguments)
         known = {step.id: step for step in self.steps}
         finished = bool(self.steps) and all(step.status == "done" for step in self.steps)
@@ -123,44 +121,19 @@ class PlanState:
         return "\n".join(lines)
 
 
-def _parse(arguments: object) -> tuple[list[tuple[str, str, str]], str | None]:
-    if not isinstance(arguments, dict):
-        raise PlanError("arguments must be an object with steps")
-    unknown = set(arguments) - PLAN_ARGUMENTS
-    if unknown:
-        raise PlanError(f"unknown field {sorted(unknown)[0]}; use steps and note")
-    raw_steps = arguments.get("steps")
-    if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= MAX_PLAN_STEPS:
-        raise PlanError(f"steps must be an array of 1 to {MAX_PLAN_STEPS} objects")
+def _parse(arguments: dict[str, Any]) -> tuple[list[tuple[str, str, str]], str | None]:
+    """The checks the ``update_plan`` schema cannot express: step-id length, duplicate ids, and
+    whitespace folding."""
     updates: list[tuple[str, str, str]] = []
     seen: set[str] = set()
-    for item in raw_steps:
-        if not isinstance(item, dict):
-            raise PlanError("each step must be an object {id, title, status}")
-        unknown = set(item) - STEP_FIELDS
-        if unknown:
-            raise PlanError(f"unknown step field {sorted(unknown)[0]}; use id, title, status")
-        raw_id = item.get("id")
-        if isinstance(raw_id, bool) or not isinstance(raw_id, str | int):
-            raise PlanError("step id must be a string or an integer")
-        step_id = str(raw_id).strip()
+    for item in arguments["steps"]:
+        step_id = str(item["id"]).strip()
         if not step_id or len(step_id) > MAX_STEP_ID_CHARS:
             raise PlanError(f"step id must be 1 to {MAX_STEP_ID_CHARS} characters")
         if step_id in seen:
             raise PlanError(f"step {step_id} appears twice")
         seen.add(step_id)
-        title = item.get("title", "")
-        if not isinstance(title, str) or len(title.strip()) > MAX_STEP_TITLE_CHARS:
-            raise PlanError(
-                f"step title must be text of at most {MAX_STEP_TITLE_CHARS} characters"
-            )
-        status = item.get("status", "")
-        if status not in {"", *STEP_STATUSES}:
-            raise PlanError(f"step status must be one of {', '.join(STEP_STATUSES)}")
-        updates.append((step_id, " ".join(title.split()), str(status)))
+        title = " ".join(str(item.get("title", "")).split())
+        updates.append((step_id, title, str(item.get("status", ""))))
     note = arguments.get("note")
-    if note is not None:
-        if not isinstance(note, str) or len(note) > MAX_PLAN_NOTE_CHARS:
-            raise PlanError(f"note must be text of at most {MAX_PLAN_NOTE_CHARS} characters")
-        note = " ".join(note.split())
-    return updates, note
+    return updates, None if note is None else " ".join(note.split())
