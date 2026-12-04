@@ -92,6 +92,8 @@ A command past its deadline has its whole process tree killed (`SIGTERM` then `S
 
 **Leak policy:** a test must end what it starts. `tests/conftest.py` tracks child processes and application `QThread`s, and fails a test that leaves one running. Start servers and threads in fixtures, stop them in teardown under a bounded wait, and signal the whole process group. `tests/ui/conftest.py` isolates the Qt tests from the host (offscreen platform, null keyring, stubbed Docker and runtime).
 
+**Shared fakes:** shared scaffolding lives in a few modules, imported by dotted path from the repository root (for example `from tests.helpers import run_tool`): `tests/helpers.py` (the executor service and `run_tool`, the token, and the rendezvous timeout; no Qt), `tests/unit/gateway/agent_fakes.py` (fake providers and executors for the agent loop), `tests/unit/desktop/desktop_fakes.py` (the Qt host and signal recorder), `tests/docker/conftest.py` (Compose helpers), and `tests/structural/workflow_yaml.py` (workflow parsing). Add a fake there before copying it into a second test file.
+
 **Regression tests:** every bug fix adds one regression test named for the externally visible behavior. If an existing test covers the bug, update it instead of adding a duplicate.
 
 **Documentation tests:** `tests/structural/test_documentation_contract.py` ties `docs/TOOLS.md`, `docs/LIMITS.md`, `README.md`, and `AGENTS.md` to the code's tool registry and limits. `test_documentation_layout.py` enforces file names, the index, and link resolution. Changing a documented value means updating the code, the doc, and the test together.

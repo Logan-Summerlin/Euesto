@@ -7,7 +7,7 @@ This is the authoritative description of how the components fit together and whe
 | Area | Owner | Rule |
 |---|---|---|
 | Presentation | `qml/` | Qt Quick composition only. No security or persistence policy. |
-| Desktop adapter and services | `src/` | Uses `shared/`; never imports `server/`. Discovers skills and classifies publication risk. Reaches the gateway and the publication path through explicit clients. |
+| Desktop adapter and services | `src/` | Uses `shared/`; never imports `server/`. Discovers skills (`src/extensions.py`), classifies publication risk (`src/publication_risk.py`), and manages the containers (`src/runtime/`). Reaches the gateway and the publication path through explicit clients. |
 | Bootstrap | `app.py` | Wires the desktop application. No domain policy. |
 | Gateway | `server/` | Owns provider access and the agent loop. Has no workspace mount. |
 | Executor (control plane) | `executor/` | Owns file tools, staging, checkpoints, baselines, manifests. Does not import desktop or gateway internals. |
@@ -51,6 +51,8 @@ Each Agent run also carries an approval tier (`prompt`, `sandbox`, `auto`; see [
 - Sandbox git: at seed time the control plane clones host history (200 commits by default) into the work volume's `.git`, with no remotes, hooks, or credential helpers, and records the seeded tree as `refs/euesto/base`. `.git` is never tool-visible, checkpointed, or published, and checkpoint rollback does not rewind it.
 
 ## Agent loop and context
+
+Module ownership in `server/agent/`: `runtime.py` runs the parent loop; `turns.py` holds the provider retries it shares with the nested loop in `investigation.py`; `tool_calls.py` parses tool calls and bounds results; `gateway_tools.py` runs the four gateway tools; `file_ledger.py` tracks what the model has seen of each staged file; and `compaction.py` owns the high-water marks and the handoff. The investigation loop's tool allowlist is enforced in code there. In the executor, `executor/permissions.py` enforces the mode rules and `executor/config.py` holds resource defaults and hard ceilings.
 
 The gateway owns one versioned system prompt per mode (`server/agent/prompts.py`). Messages follow a cache-stable layout: the static prompt; the session context (user preferences, workspace instructions, the workspace `AGENTS.md` as untrusted data, selected skills, and a deterministic workspace snapshot), rebuilt only at session start or after compaction; then history; then per-run notes with budgets. Volatile values never precede cached content.
 

@@ -49,7 +49,7 @@ Reference: `docs/TOOLS.md` (contract), `docs/LIMITS.md` (limits).
 
 ## Change discipline
 
-- Changing a public tool means updating together: `shared/tools.py`, `server/openrouter/agent.py`, executor dispatch and permissions, the relevant tests, and the matching sections of `docs/TOOLS.md` and `docs/LIMITS.md`.
+- Changing a public tool means updating together: `shared/tools.py` (names and tool sets), `server/openrouter/agent.py` (schemas and mode selection), its implementation (`executor/tools/` with dispatch in `executor/app.py` and `executor/permissions.py`, or `server/agent/gateway_tools.py`), the relevant tests, and the matching sections of `docs/TOOLS.md` and `docs/LIMITS.md`.
 - Changing publication or security behavior means updating the authoritative doc (`docs/PUBLICATION.md` or `docs/ARCHITECTURE.md`) and the regression or security tests in the same change.
 - Each fact has one authoritative home. Link to it; do not restate it in a second file.
 - Documents: `README.md`, `AGENTS.md`, and `CHANGELOG.md` at the root only. Living plans and the roadmap live in `docs/` as `UPPER_SNAKE_CASE.md`, indexed in `docs/README.md`. Superseded or completed plans move to `archived-doc/`. No dates in document names.
@@ -72,9 +72,9 @@ Reference: `docs/TOOLS.md` (contract), `docs/LIMITS.md` (limits).
 | Path | Contents |
 |---|---|
 | `app.py` | Desktop entry point. Wires the application; holds no domain policy. |
-| `src/` | Desktop adapter (`qml_backend.py`), `src/desktop/` services, storage and migrations, gateway client, runtime manager, publication broker. |
-| `qml/` | Qt Quick UI. No security or persistence policy. |
-| `server/` | Gateway: HTTP API, auth, agent loop (`server/agent/`), OpenRouter client, journal, skills and extensions. |
+| `src/` | Desktop adapter (`qml_backend.py`), `src/desktop/` services, `src/runtime/` (Docker runtime manager, images, sessions, setup), storage and migrations, gateway client, skill discovery (`extensions.py`), publication broker and risk classification. Never imports `server/`. |
+| `qml/` | Qt Quick UI: `Main.qml` composes the sidebar, transcript, composer, and one file per dialog. No security or persistence policy. |
+| `server/` | Gateway: HTTP API, auth, OpenRouter client and tool schemas, journal, skills and extensions, and the agent loop in `server/agent/` (`runtime.py` loop, `turns.py` provider retries, `compaction.py`, `file_ledger.py`, `gateway_tools.py`, `investigation.py`). |
 | `executor/` | Control plane: tool implementations, path safety, staging, checkpoints, drift rebase, sandbox git, limits. |
 | `runner/` | Standard-library Bash command server for the runner container. |
 | `shared/` | Protocol: tool registry, requests and responses, permissions, policy, events, secret scanning. |

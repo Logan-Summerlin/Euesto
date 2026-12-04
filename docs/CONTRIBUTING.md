@@ -20,13 +20,7 @@ Python code is formatted with `ruff format` (run `ruff format .` before committi
 
 ## Tool/schema synchronization
 
-The thirteen public tools are defined in three places that must agree:
-
-1. `shared/tools.py` — public names, request/result protocol, tool sets (`EXECUTOR_TOOLS`, `PLAN_TOOLS`, `READ_TOOLS`, `MUTATION_TOOLS`, `PARALLEL_SAFE_TOOLS`), and publish data structures;
-2. `server/openrouter/agent.py` — model-facing JSON schemas and Plan/Agent tool selection;
-3. `executor/app.py` — dispatch to the real implementations.
-
-The nested investigation loop lives in `server/agent/investigation.py`; its Plan-tool allowlist is enforced in code there. `server/agent/runtime.py` runs the parent loop, and `server/agent/tool_calls.py` holds the tool-call parsing and result bounding both share. Permissions are enforced by `executor/permissions.py`; resource defaults and hard ceilings are in `executor/config.py`. Update tests when any schema, mode rule, limit, result field, or dispatch behavior changes.
+The files that change together when a public tool changes are listed once, in [AGENTS.md](../AGENTS.md#change-discipline). Which module owns which part of the agent loop is in [ARCHITECTURE.md](ARCHITECTURE.md#agent-loop-and-context). Update tests when any schema, mode rule, limit, result field, or dispatch behavior changes.
 
 ## Safely modifying tools
 
