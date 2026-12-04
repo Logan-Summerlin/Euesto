@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn
 from shared.requests import AgentRunRequest
@@ -66,7 +66,7 @@ def test_final_agent_turn_emits_response_before_completion_and_persists_it(monke
             usage={"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
         )
 
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     events = []
     saved = []
     runtime = AgentRuntime(
@@ -106,7 +106,7 @@ def test_agent_completion_does_not_emit_publication_for_a_tool_free_turn_even_if
         operations=(SimpleNamespace(path="blackjack.py"),),
         to_dict=lambda: {"manifest_id": "stale", "operations": [{"path": "blackjack.py"}]},
     )
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     events = []
     runtime = AgentRuntime(
         FakeExecutor(manifest),
@@ -169,7 +169,7 @@ def test_agent_completion_emits_desktop_publication_manifest_after_a_successful_
             "checkpoint_id": "tool-checkpoint",
         },
     )
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     events = []
     runtime = AgentRuntime(
         FakeExecutor(manifest, mutation_result),

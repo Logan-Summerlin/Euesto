@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.approvals import ApprovalCoordinator, ApprovalTimeoutError
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn, tool_schemas
@@ -229,7 +229,7 @@ def _run(
     async def offer_publish(_run_id, approval_policy):
         published.append(approval_policy)
 
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     approvals, executor = RecordingApprovals(), StagingExecutor(network=network)
     runtime = AgentRuntime(executor, approvals, append)
     runtime._offer_publish = offer_publish

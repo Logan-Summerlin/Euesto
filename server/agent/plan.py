@@ -137,3 +137,8 @@ def _parse(arguments: dict[str, Any]) -> tuple[list[tuple[str, str, str]], str |
         updates.append((step_id, title, str(item.get("status", ""))))
     note = arguments.get("note")
     return updates, None if note is None else " ".join(note.split())
+
+
+def plan_note(plan_text: str) -> str:
+    """The session plan appended to a summary request or a compaction handoff."""
+    return f"\n\nCurrent plan (from update_plan):\n{plan_text}" if plan_text else ""

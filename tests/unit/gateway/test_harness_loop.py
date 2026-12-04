@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.agent import runtime as runtime_module
+from server.agent import compaction as compaction_module
+from server.agent import turns as turns_module
+from server.agent.compaction import recent_exchanges
 from server.agent.context import estimate_message_tokens
 from server.agent.prompts import PROMPT_VERSION, agent_prompt
-from server.agent.runtime import AgentRuntime, recent_exchanges
+from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn, agent_payload, serialize_payload
 from server.openrouter.errors import REASONING_EFFORT_REJECTED, ProviderError
 from shared.requests import AgentRunRequest
@@ -226,7 +228,7 @@ def run(
     **run_kwargs,
 ):
     provider = Provider(turns, usage_from_payload=usage_from_payload)
-    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    monkeypatch.setattr(turns_module, "agent_turn", provider)
     monkeypatch.setattr("server.agent.turns.RETRY_BASE_DELAY", 0.0)
     events = [] if events is None else events
     saved: dict = {}
@@ -489,7 +491,7 @@ def test_follow_up_and_resumed_runs_extend_the_previous_request(monkeypatch) -> 
     paused_runtime = AgentRuntime(ScriptedExecutor(), AllowApprovals(), None)
     provider_a = Provider([tools_turn(call("r1", "read", {"path": "a"}))])
     provider_a.on_call = pause_after_first
-    monkeypatch.setattr(runtime_module, "agent_turn", provider_a)
+    monkeypatch.setattr(turns_module, "agent_turn", provider_a)
     holder: dict = {}
 
     async def append(_run_id, kind, payload):
@@ -572,7 +574,7 @@ def test_compaction_happens_only_at_the_high_water_mark_and_keeps_tool_pairs(
     # 16,000-token output cap is set aside, so the capacity bound sets the mark: the request
     # asks for 16,000 and the trigger is one summary request below it, 15,000. Each read adds
     # about 1,550 estimated prompt tokens, and the eighth check compacts.
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     handoff = final_turn("Objective: finish.\nNext steps: read f9.")
     turns.insert(7, handoff)
@@ -609,7 +611,7 @@ def test_compaction_happens_only_at_the_high_water_mark_and_keeps_tool_pairs(
 
 
 def test_a_failed_summary_turn_falls_back_to_deterministic_compaction(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     turns.insert(7, ProviderError("provider.agent_error", "context too long", retryable=False))
     _provider, events, _saved, _runtime = run(
@@ -782,7 +784,7 @@ def test_the_workspace_snapshot_is_in_the_first_request(monkeypatch) -> None:
 def test_a_saved_threshold_changes_where_an_agent_run_compacts(monkeypatch) -> None:
     # The user's threshold is below the window's own capacity mark, so it binds: the run
     # compacts at the threshold, and the journal records the mark it actually used.
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(3)]
     turns.insert(3, final_turn("Objective: finish.\nNext steps: read f6."))
     _provider, events, _saved, _runtime = run(
@@ -832,7 +834,7 @@ def test_a_5_percent_threshold_compacts_before_the_next_ordinary_call(monkeypatc
     trigger = marks[0]["trigger_tokens"]
     assert effective == marks[0]["floor_tokens"] > 10_000  # raised to the fixed-context floor
     assert marks[0]["binding"] == "prefix"
-    assert trigger == effective - runtime_module.COMPACTION_REQUEST_RESERVE_TOKENS
+    assert trigger == effective - compaction_module.COMPACTION_REQUEST_RESERVE_TOKENS
     compactions = [payload for kind, payload in events if kind == "context.compacted"]
     assert compactions, kinds(events)
     assert compactions[0]["effective_high_water_tokens"] == effective
@@ -915,7 +917,7 @@ def test_a_fixed_prefix_above_the_requested_mark_compacts_once(monkeypatch) -> N
     # The workspace instructions render into the session context, so the fixed prefix alone is
     # larger than the 5,000-token request. The run compacts once, learns the floor that keeps
     # it from compacting again immediately, and journals that decision.
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(6)]
     turns.insert(0, final_turn("Objective: finish.\nNext steps: read f2."))
     _provider, events, _saved, _runtime = run(

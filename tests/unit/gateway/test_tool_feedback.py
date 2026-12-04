@@ -11,8 +11,10 @@ from executor.errors import ExecutorToolError
 from executor.tools.edit import edit
 from executor.tools.read import read
 from executor.tools.write import write
-from server.agent import runtime as runtime_module
-from server.agent.runtime import AgentRuntime, SeenFile, _merge_coverage
+from server.agent import compaction as compaction_module
+from server.agent import turns as turns_module
+from server.agent.file_ledger import SeenFile, _merge_coverage
+from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn, agent_payload
 from shared.requests import AgentRunRequest
 from shared.tools import ToolRequest, ToolResult
@@ -241,7 +243,7 @@ def make_request(**overrides) -> AgentRunRequest:
 
 def run(monkeypatch, turns, *, executor, request=None):
     provider = Provider(turns)
-    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    monkeypatch.setattr(turns_module, "agent_turn", provider)
     events: list[tuple[str, dict]] = []
 
     async def append(_run_id, event_type, payload):
@@ -340,14 +342,14 @@ def test_a_changed_hash_starts_a_fresh_coverage_record(tmp_path: Path, monkeypat
         final_turn(),
     ]
     provider = Provider(turns)
-    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    monkeypatch.setattr(turns_module, "agent_turn", provider)
     original = provider.__call__
 
     async def provider_with_change(*args, **kwargs):
         await change_on_second_turn(len(provider.payloads) + 1)
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr(runtime_module, "agent_turn", provider_with_change)
+    monkeypatch.setattr(turns_module, "agent_turn", provider_with_change)
     events: list[tuple[str, dict]] = []
 
     async def append(_run_id, event_type, payload):
@@ -563,7 +565,7 @@ def test_a_truncated_read_error_names_the_limit_and_size(monkeypatch) -> None:
 def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
     # A 32,000-token window compacts on the eighth check, one summary request below its
     # 16,000-token effective mark.
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     executor = ScriptedExecutor(read_bytes=6_000)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     turns.insert(7, final_turn("Objective: finish.\nNext steps: read f6."))
@@ -591,7 +593,7 @@ def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
 
 
 def test_a_failed_status_call_does_not_fail_compaction(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
     executor = ScriptedExecutor(status_ok=False, read_bytes=6_000)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     turns.insert(7, final_turn("Objective: finish."))

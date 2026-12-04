@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.context import compact_agent_context, estimate_message_tokens
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn
@@ -58,7 +58,7 @@ def test_resuming_a_legacy_snapshot_moves_it_into_the_cache_stable_layout(monkey
     async def append(*_args):
         return None
 
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     request = AgentRunRequest(
         model="m",
         messages=({"role": "user", "content": "go"},),

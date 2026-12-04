@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.runtime import AgentRuntime, tool_call_groups
 from server.openrouter.agent import AgentTurn
 from shared.requests import AgentRunRequest
@@ -90,7 +90,7 @@ def _run(
     async def no_publish(*_args):
         return None
 
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     runtime = AgentRuntime(executor, NoApprovals(), append)
     runtime._offer_publish = no_publish
     request = AgentRunRequest(

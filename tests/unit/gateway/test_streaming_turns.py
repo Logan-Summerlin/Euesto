@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn, agent_turn
 from server.openrouter.errors import ProviderError
@@ -189,9 +189,9 @@ def test_cancellation_mid_stream_stops_the_turn() -> None:
 
 
 def test_streamed_text_is_journaled_at_a_bounded_rate(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_module, "STREAM_FLUSH_SECONDS", 3600)
-    monkeypatch.setattr(runtime_module, "STREAM_FLUSH_CHARS", 10)
-    monkeypatch.setattr(runtime_module, "STREAM_MAX_CHARS", 25)
+    monkeypatch.setattr(turns_module, "STREAM_FLUSH_SECONDS", 3600)
+    monkeypatch.setattr(turns_module, "STREAM_FLUSH_CHARS", 10)
+    monkeypatch.setattr(turns_module, "STREAM_MAX_CHARS", 25)
     received: list[dict] = []
 
     async def streaming_provider(model, messages, api_key, mode, *args, **kwargs):
@@ -202,7 +202,7 @@ def test_streamed_text_is_journaled_at_a_bounded_rate(monkeypatch) -> None:
         text = "abcd" * 8
         return AgentTurn(text, (), {"role": "assistant", "content": text}, {}, "stop")
 
-    monkeypatch.setattr(runtime_module, "agent_turn", streaming_provider)
+    monkeypatch.setattr(turns_module, "agent_turn", streaming_provider)
     events: list = []
 
     async def append(_run_id, kind, payload):

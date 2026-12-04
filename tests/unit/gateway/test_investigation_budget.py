@@ -5,7 +5,7 @@ import json
 
 from server.agent import budgets as budgets_module
 from server.agent import investigation as investigation_module
-from server.agent import runtime as runtime_module
+from server.agent import turns as turns_module
 from server.agent.budgets import (
     EXTENDED_CODING_PROFILE,
     LARGE_CODING_PROFILE,
@@ -511,7 +511,7 @@ def test_investigation_call_budget_resets_each_turn(monkeypatch):
     async def append_event(run_id, event_type, payload):
         events.append((event_type, payload))
 
-    monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
     runtime = AgentRuntime(TurnExecutor(), FakeApprovals(), append_event)
     asyncio.run(runtime.run("run-1", make_request(), "api-key"))

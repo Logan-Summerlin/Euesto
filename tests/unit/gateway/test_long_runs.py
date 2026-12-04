@@ -465,12 +465,12 @@ def test_wall_time_reserve_funds_the_summary(monkeypatch) -> None:
             clock["now"] += 1_750  # 50s of 1,800 remain: below the 60s reserve
 
     turns = [tools_turn(call("a", "read", {"path": "a.py"})), final_turn("Summary.")]
-    from server.agent import runtime as runtime_module
+    from server.agent import turns as turns_module
     from tests.unit.gateway.test_harness_loop import Provider
 
     provider = Provider(turns)
     provider.on_call = advance
-    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    monkeypatch.setattr(turns_module, "agent_turn", provider)
     events: list = []
 
     async def append(_run_id, kind, payload):
@@ -487,7 +487,7 @@ def test_a_bash_call_with_under_a_second_left_winds_the_run_down(monkeypatch) ->
     monkeypatch.setattr(budgets_module.time, "monotonic", lambda: clock["now"])
     # No summary reserve, so the turn reaches its bash call with half a second left.
     monkeypatch.setattr(budgets_module.RunBudget, "reserve_seconds", property(lambda _: 0.0))
-    from server.agent import runtime as runtime_module
+    from server.agent import turns as turns_module
     from tests.unit.gateway.test_harness_loop import Provider
 
     def advance(count: int) -> None:
@@ -496,7 +496,7 @@ def test_a_bash_call_with_under_a_second_left_winds_the_run_down(monkeypatch) ->
 
     provider = Provider([tools_turn(call("b", "bash", {"command": "pytest -q"}))])
     provider.on_call = advance
-    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    monkeypatch.setattr(turns_module, "agent_turn", provider)
     events: list = []
 
     async def append(_run_id, kind, payload):

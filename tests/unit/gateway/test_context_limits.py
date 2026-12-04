@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from server.agent import runtime as runtime_module
+from server.agent import compaction as compaction_module
 from server.agent.budgets import BUDGET_PROFILES, BudgetProfile
 from server.agent.context import estimate_message_tokens
 from server.agent.prompts import agent_prompt
@@ -49,8 +49,8 @@ def bounds(request: AgentRunRequest, profile: BudgetProfile) -> list[int]:
     limit = request.context_limit_tokens
     return [
         profile.working_set_tokens,
-        int(limit * runtime_module.HIGH_WATER_WINDOW_SHARE),
-        limit - profile.max_output_tokens - runtime_module.TURN_GROWTH_RESERVE_TOKENS,
+        int(limit * compaction_module.HIGH_WATER_WINDOW_SHARE),
+        limit - profile.max_output_tokens - compaction_module.TURN_GROWTH_RESERVE_TOKENS,
     ]
 
 
@@ -59,7 +59,7 @@ def test_the_high_water_mark_of_every_window():
         request = request_for(window)
         assert request.context_limit_tokens == limit
         values = bounds(request, CODING)
-        assert runtime_module._high_water(request, CODING) == expected, (window, values)
+        assert compaction_module._high_water(request, CODING) == expected, (window, values)
         named = {"profile": values[0], "share": values[1], "capacity": values[2]}.get(binding)
         if named is not None:
             assert named == expected, (window, binding, values)
@@ -70,24 +70,26 @@ def test_the_growth_reserve_is_what_keeps_a_turn_and_its_results_inside_the_wind
 ) -> None:
     request = request_for(200_000)
     limit = request.context_limit_tokens
-    high = runtime_module._high_water(request, CODING)
+    high = compaction_module._high_water(request, CODING)
     assert high == 112_000
     # One full answer plus a turn's worth of large results still fit above the mark.
-    assert limit - high >= CODING.max_output_tokens + runtime_module.TURN_GROWTH_RESERVE_TOKENS
+    assert (
+        limit - high >= CODING.max_output_tokens + compaction_module.TURN_GROWTH_RESERVE_TOKENS
+    )
     # Drop the reserve and the 75% share binds instead, leaving the mark 8,000 tokens higher.
-    monkeypatch.setattr(runtime_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
-    assert runtime_module._high_water(request, CODING) == 120_000
+    monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
+    assert compaction_module._high_water(request, CODING) == 120_000
     assert limit - 120_000 < CODING.max_output_tokens + 32_000
 
 
 def test_the_mark_never_reaches_the_safety_clamp_or_the_output_cap() -> None:
-    reserve = runtime_module.TURN_GROWTH_RESERVE_TOKENS
+    reserve = compaction_module.TURN_GROWTH_RESERVE_TOKENS
     for window in SHIPPED_WINDOWS:
         request = request_for(window)
         limit = request.context_limit_tokens
         for profile in BUDGET_PROFILES.values():
-            high = runtime_module._high_water(request, profile)
-            assert high < limit * runtime_module.HARD_CEILING_WINDOW_SHARE, (
+            high = compaction_module._high_water(request, profile)
+            assert high < limit * compaction_module.HARD_CEILING_WINDOW_SHARE, (
                 window,
                 profile.name,
                 high,
@@ -98,7 +100,7 @@ def test_the_mark_never_reaches_the_safety_clamp_or_the_output_cap() -> None:
                 profile.name,
                 high,
             )
-            assert high >= runtime_module.MIN_HIGH_WATER_TOKENS
+            assert high >= compaction_module.MIN_HIGH_WATER_TOKENS
 
 
 def test_the_derived_low_water_mark_still_holds_the_prefix_and_one_exchange() -> None:
@@ -122,11 +124,11 @@ def test_the_derived_low_water_mark_still_holds_the_prefix_and_one_exchange() ->
     needed = estimate_message_tokens(prefix)
     for window in WINDOWS:
         for profile in BUDGET_PROFILES.values():
-            high = runtime_module._high_water(request_for(window), profile)
-            low = max(1_000, int(high * runtime_module.LOW_WATER_SHARE))
+            high = compaction_module._high_water(request_for(window), profile)
+            low = max(1_000, int(high * compaction_module.LOW_WATER_SHARE))
             # A tiny window cannot hold the prefix at all; the floor then keeps compaction
             # meaningful rather than promising room it does not have.
-            if high == runtime_module.MIN_HIGH_WATER_TOKENS:
+            if high == compaction_module.MIN_HIGH_WATER_TOKENS:
                 continue
             assert low >= needed, (window, profile.name, low, needed)
 
@@ -135,7 +137,7 @@ def test_the_coding_tiers_keep_distinct_working_sets() -> None:
     window = 1_048_576
     request = request_for(window)
     marks = {
-        name: runtime_module._high_water(request, profile)
+        name: compaction_module._high_water(request, profile)
         for name, profile in BUDGET_PROFILES.items()
     }
     assert marks == {"coding": 150_000, "extended-coding": 240_000, "large-coding": 400_000}
@@ -184,42 +186,44 @@ def request_with_threshold(window: int, threshold: int | None) -> AgentRunReques
 def test_a_user_threshold_above_the_profile_cap_binds_on_a_large_window() -> None:
     # 240,000 is above the coding cap of 150,000, so the setting is what moves the mark.
     request = request_with_threshold(1_048_576, 240_000)
-    assert runtime_module._high_water(request, CODING) == 240_000
+    assert compaction_module._high_water(request, CODING) == 240_000
 
 
 def test_a_user_threshold_is_clamped_by_the_share_of_the_budget() -> None:
     request = request_with_threshold(1_048_576, 700_000)
     limit = request.context_limit_tokens  # 838,860
-    high = runtime_module._high_water(request, CODING)
-    share = int(limit * runtime_module.HIGH_WATER_WINDOW_SHARE)
-    capacity = limit - CODING.max_output_tokens - runtime_module.TURN_GROWTH_RESERVE_TOKENS
+    high = compaction_module._high_water(request, CODING)
+    share = int(limit * compaction_module.HIGH_WATER_WINDOW_SHARE)
+    capacity = limit - CODING.max_output_tokens - compaction_module.TURN_GROWTH_RESERVE_TOKENS
     assert high == min(700_000, share, capacity) == share == 629_145
-    assert high + CODING.max_output_tokens + runtime_module.TURN_GROWTH_RESERVE_TOKENS <= limit
+    assert (
+        high + CODING.max_output_tokens + compaction_module.TURN_GROWTH_RESERVE_TOKENS <= limit
+    )
 
 
 def test_a_user_threshold_on_a_small_window_stays_capacity_bound() -> None:
     request = request_with_threshold(128_000, 200_000)
     assert request.context_limit_tokens == 102_400
-    assert runtime_module._high_water(request, CODING) == 54_400
+    assert compaction_module._high_water(request, CODING) == 54_400
 
 
 def test_the_mark_never_reaches_the_safety_clamp_with_a_threshold_set() -> None:
-    reserve = runtime_module.TURN_GROWTH_RESERVE_TOKENS
+    reserve = compaction_module.TURN_GROWTH_RESERVE_TOKENS
     for window in SHIPPED_WINDOWS:
         for threshold in (4_000, 60_000, 300_000, 2_000_000):
             request = request_with_threshold(window, threshold)
             limit = request.context_limit_tokens
             for profile in BUDGET_PROFILES.values():
-                high = runtime_module._high_water(request, profile)
-                assert high < limit * runtime_module.HARD_CEILING_WINDOW_SHARE, (
+                high = compaction_module._high_water(request, profile)
+                assert high < limit * compaction_module.HARD_CEILING_WINDOW_SHARE, (
                     window,
                     threshold,
                     profile.name,
                 )
                 assert high + profile.max_output_tokens + reserve <= limit or (
-                    high == runtime_module.MIN_HIGH_WATER_TOKENS
+                    high == compaction_module.MIN_HIGH_WATER_TOKENS
                 ), (window, threshold, profile.name, high)
-                assert high >= runtime_module.MIN_HIGH_WATER_TOKENS
+                assert high >= compaction_module.MIN_HIGH_WATER_TOKENS
 
 
 def test_the_threshold_round_trips_and_defaults_to_the_profile_cap() -> None:
@@ -232,7 +236,7 @@ def test_the_threshold_round_trips_and_defaults_to_the_profile_cap() -> None:
     legacy.pop("compaction_threshold_tokens")
     restored = AgentRunRequest.from_dict(legacy)
     assert restored.compaction_threshold_tokens is None
-    assert runtime_module._high_water(restored, CODING) == 150_000
+    assert compaction_module._high_water(restored, CODING) == 150_000
 
 
 @pytest.mark.parametrize("bad", [3_999, 2_000_001, True, "240000"])
@@ -274,7 +278,7 @@ EFFECTIVE_TABLE = (
 def test_the_effective_mark_of_every_window():
     for window, share, prefix, learned, expected, binding in EFFECTIVE_TABLE:
         threshold = None if share is None else max(4_000, int(window * share / 100))
-        mark = runtime_module.effective_high_water(
+        mark = compaction_module.effective_high_water(
             request_with_threshold(window, threshold),
             CODING,
             prefix_messages(prefix),
@@ -282,13 +286,13 @@ def test_the_effective_mark_of_every_window():
         )
         assert mark.effective == expected, (window, share, prefix, learned, mark)
         assert mark.binding == binding, (window, share, prefix, learned, mark)
-        assert mark.requested == runtime_module._high_water(
+        assert mark.requested == compaction_module._high_water(
             request_with_threshold(window, threshold), CODING
         )
         if prefix:
             # The exchange reserve plus the hysteresis (2,000 + 2,000).
             assert mark.floor == prefix + 4_000
-        assert mark.effective <= int(window * 0.8 * runtime_module.HARD_CEILING_WINDOW_SHARE)
+        assert mark.effective <= int(window * 0.8 * compaction_module.HARD_CEILING_WINDOW_SHARE)
 
 
 def test_the_effective_mark_still_leaves_room_for_one_turn_and_the_growth_reserve() -> None:
@@ -297,7 +301,7 @@ def test_the_effective_mark_still_leaves_room_for_one_turn_and_the_growth_reserv
         request = request_with_threshold(window, threshold)
         limit = request.context_limit_tokens
         for profile in BUDGET_PROFILES.values():
-            mark = runtime_module.effective_high_water(
+            mark = compaction_module.effective_high_water(
                 request, profile, prefix_messages(prefix), learned=learned
             )
             # The effective mark plus one output turn and the growth reserve stays inside the
@@ -305,22 +309,22 @@ def test_the_effective_mark_still_leaves_room_for_one_turn_and_the_growth_reserv
             assert (
                 mark.effective
                 + profile.max_output_tokens
-                + runtime_module.TURN_GROWTH_RESERVE_TOKENS
+                + compaction_module.TURN_GROWTH_RESERVE_TOKENS
                 <= limit
             ), (window, share, profile.name, mark)
-            assert mark.effective <= int(limit * runtime_module.HARD_CEILING_WINDOW_SHARE)
+            assert mark.effective <= int(limit * compaction_module.HARD_CEILING_WINDOW_SHARE)
 
 
 def test_the_trigger_sits_one_summary_request_below_the_effective_mark() -> None:
     for effective in (4_000, 4_001, 17_000, 52_428, 150_000):
-        trigger = runtime_module._trigger_tokens(effective)
+        trigger = compaction_module._trigger_tokens(effective)
         assert trigger == max(
-            4_000, effective - runtime_module.COMPACTION_REQUEST_RESERVE_TOKENS
+            4_000, effective - compaction_module.COMPACTION_REQUEST_RESERVE_TOKENS
         )
         assert trigger <= effective
     # The protocol floor wins below 5,000 tokens; a summary call is never triggered by the
     # reserve alone.
-    assert runtime_module._trigger_tokens(4_000) == 4_000
+    assert compaction_module._trigger_tokens(4_000) == 4_000
 
 
 @pytest.mark.parametrize(
@@ -334,8 +338,8 @@ def test_the_trigger_sits_one_summary_request_below_the_effective_mark() -> None
 )
 def test_a_floor_that_cannot_fit_the_budget_fails_closed(window, prefix) -> None:
     request = request_with_threshold(window, max(4_000, int(window * 5 / 100)))
-    with pytest.raises(runtime_module.ContextFloorTooLarge) as raised:
-        runtime_module.effective_high_water(request, CODING, prefix_messages(prefix))
+    with pytest.raises(compaction_module.ContextFloorTooLarge) as raised:
+        compaction_module.effective_high_water(request, CODING, prefix_messages(prefix))
     message = str(raised.value)
     assert f"prefix {prefix:,} tokens" in message
     assert "requested mark" in message and "prompt budget" in message
