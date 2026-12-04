@@ -18,7 +18,7 @@ from shared.tools import PublishManifest
 from ..approval_display import publication_summary
 from ..gateway_client import GatewayClient
 from ..settings import app_data_dir
-from ..workers import PublicationWorker, StagingWorker
+from ..workers import CallWorker, PublicationWorker, staging_worker, track
 from ..workspace_broker import BrokerError
 from .host import BridgeHost
 
@@ -46,10 +46,9 @@ class StagingPublicationService(QObject):
         self.host = host
         self._recovery_root = recovery_root or (lambda: app_data_dir() / "recovery")
         self.publication_worker: PublicationWorker | None = None
-        self.discard_worker: StagingWorker | None = None
-        self.inspect_worker: StagingWorker | None = None
-        # Publishing kept work, rebasing, or checking staging before leaving the workspace.
-        self.action_worker: StagingWorker | None = None
+        # Discard, inspection, publishing kept work, rebasing, or checking staging before
+        # leaving the workspace: one staging request at a time.
+        self.action_worker: CallWorker | None = None
         self._pending_leave: Callable[[], None] | None = None
         # Open drift conflicts from the latest inspection or rebase, shown for resolution.
         self.conflicts: list[dict[str, Any]] = []
@@ -60,23 +59,15 @@ class StagingPublicationService(QObject):
         # The review pane: the latest review, the selected paths, and the running check.
         self.review_data: dict[str, Any] | None = None
         self.review_selection: set[str] = set()
-        self.review_worker: StagingWorker | None = None
-        self.check_worker: StagingWorker | None = None
+        self.review_worker: CallWorker | None = None
+        self.check_worker: CallWorker | None = None
         self.running_check = ""
         # The path selection of the partial publication in flight; later batches keep it.
         self.publication_paths: tuple[str, ...] | None = None
 
     @property
     def busy(self) -> bool:
-        return any(
-            (
-                self.discard_worker,
-                self.inspect_worker,
-                self.publication_worker,
-                self.action_worker,
-                self.check_worker,
-            )
-        )
+        return any((self.publication_worker, self.action_worker, self.check_worker))
 
     @property
     def publishing(self) -> bool:
@@ -145,11 +136,10 @@ class StagingPublicationService(QObject):
                 required_checks=policy.verify_before_publish if auto else (),
                 never_publish=policy.never_publish,
             )
-            self.publication_worker = worker
+            track(self, "publication_worker", worker, after=self._on_publication_finished)
             self.active_publication = (manifest, auto)
             worker.complete.connect(self._on_publication_complete)
             worker.failed.connect(self._on_publication_failed)
-            worker.finished.connect(self._on_publication_finished)
             position = (
                 f" (batch {manifest.batch_index} of {manifest.batch_count})"
                 if manifest.batch_count > 1
@@ -264,11 +254,7 @@ class StagingPublicationService(QObject):
                 detail=f"Batch {manifest.batch_index} of {manifest.batch_count} failed and was rolled back. ",
             )
 
-    @Slot()
     def _on_publication_finished(self) -> None:
-        if self.publication_worker:
-            self.publication_worker.deleteLater()
-        self.publication_worker = None
         self.active_publication = None
         self.host.stateChanged.emit()
         queued, self.next_publication = self.next_publication, None
@@ -300,7 +286,7 @@ class StagingPublicationService(QObject):
 
     def request_discard(self) -> None:
         workspace = self.host.runtime.workspace_path
-        if self.host.generation.running or self.discard_worker or not workspace:
+        if self.host.generation.running or self.action_worker or not workspace:
             return
         self.host.confirm(
             f"discard-staging:{workspace}",
@@ -311,21 +297,12 @@ class StagingPublicationService(QObject):
         )
 
     def _discard(self, then: Callable[[], None] | None = None) -> None:
-        connection = self.host.runtime.connection()
-        if not connection or not self.host.runtime.workspace_path:
-            self.host.errorRequested.emit(
-                "Workspace runtime required", "Select a ready workspace first."
-            )
-            return
-        worker = StagingWorker(
-            GatewayClient(connection), self.host.runtime.identity(), "discard"
+        self._start_action(
+            "discard",
+            "Discarding staged changes and reseeding workspace…",
+            lambda result: self._on_discarded(result, then),
+            lambda message: self.host.errorRequested.emit("Could not discard staging", message),
         )
-        self.discard_worker = worker
-        worker.complete.connect(lambda result: self._on_discarded(result, then))
-        worker.failed.connect(self._on_discard_failed)
-        worker.finished.connect(self._on_discard_finished)
-        self.host.set_status("Discarding staged changes and reseeding workspace…")
-        worker.start()
 
     def _on_discarded(
         self, result: dict[str, Any], then: Callable[[], None] | None = None
@@ -337,52 +314,20 @@ class StagingPublicationService(QObject):
         if then is not None:
             QTimer.singleShot(0, then)
 
-    @Slot(str)
-    def _on_discard_failed(self, message: str) -> None:
-        self.host.errorRequested.emit("Could not discard staging", message)
-
-    @Slot()
-    def _on_discard_finished(self) -> None:
-        if self.discard_worker:
-            self.discard_worker.deleteLater()
-        self.discard_worker = None
-        self.host.stateChanged.emit()
-
     def review(self) -> None:
         if self.host.generation.running or self.busy or not self.host.runtime.workspace_path:
             return
-        connection = self.host.runtime.connection()
-        if not connection:
-            self.host.errorRequested.emit(
-                "Workspace runtime required", "Select a ready workspace first."
-            )
-            return
-        worker = StagingWorker(
-            GatewayClient(connection), self.host.runtime.identity(), "inspect"
+        self._start_action(
+            "inspect",
+            "Reviewing staged changes…",
+            self._on_inspected,
+            lambda message: self.host.errorRequested.emit("Could not review staging", message),
         )
-        self.inspect_worker = worker
-        worker.complete.connect(self._on_inspected)
-        worker.failed.connect(self._on_inspect_failed)
-        worker.finished.connect(self._on_inspect_finished)
-        self.host.set_status("Reviewing staged changes…")
-        worker.start()
 
-    @Slot(dict)
     def _on_inspected(self, result: dict[str, Any]) -> None:
         self.host.infoRequested.emit("Staged workspace review", describe_staged_changes(result))
         self.host.set_status("Staging reviewed")
         self._set_conflicts(staged_conflicts(result))
-
-    @Slot(str)
-    def _on_inspect_failed(self, message: str) -> None:
-        self.host.errorRequested.emit("Could not review staging", message)
-
-    @Slot()
-    def _on_inspect_finished(self) -> None:
-        if self.inspect_worker:
-            self.inspect_worker.deleteLater()
-        self.inspect_worker = None
-        self.host.stateChanged.emit()
 
     # -- persistent staging: publish kept work, rebase, resolve conflicts (plan 2.4) -----
 
@@ -411,24 +356,16 @@ class StagingPublicationService(QObject):
         client = self._client()
         if client is None:
             return False
-        worker = StagingWorker(
+        worker = staging_worker(
             client, self.host.runtime.identity(), action, resolutions, paths=paths
         )
-        self.action_worker = worker
         worker.complete.connect(on_complete)
         worker.failed.connect(on_failed)
-        worker.finished.connect(self._on_action_finished)
+        track(self, "action_worker", worker, after=self.host.stateChanged.emit)
         self.host.set_status(status)
         self.host.stateChanged.emit()
         worker.start()
         return True
-
-    @Slot()
-    def _on_action_finished(self) -> None:
-        if self.action_worker:
-            self.action_worker.deleteLater()
-        self.action_worker = None
-        self.host.stateChanged.emit()
 
     def publish_staged(self, paths: tuple[str, ...] | None = None) -> None:
         """Review and publish staged work, or only ``paths`` (partial publication, 4.4)."""
@@ -519,17 +456,16 @@ class StagingPublicationService(QObject):
         client = self._client()
         if client is None:
             return
-        worker = StagingWorker(client, self.host.runtime.identity(), "review")
-        self.review_worker = worker
+        worker = staging_worker(client, self.host.runtime.identity(), "review")
         worker.complete.connect(self._on_reviewed)
         worker.failed.connect(
             lambda message: self.host.errorRequested.emit("Could not review staging", message)
         )
-        worker.finished.connect(self._on_review_finished)
+        track(self, "review_worker", worker)
         self.host.set_status("Loading staged changes for review…")
         worker.start()
 
-    @Slot(dict)
+    @Slot(object)
     def _on_reviewed(self, result: dict[str, Any]) -> None:
         previous = self.review_data
         self.review_data = result
@@ -542,12 +478,6 @@ class StagingPublicationService(QObject):
             self.review_selection = (self.review_selection & paths) | (paths - known)
         self.host.set_status(str(result.get("summary") or "Staged changes loaded"))
         self.host.reviewChanged.emit()
-
-    @Slot()
-    def _on_review_finished(self) -> None:
-        if self.review_worker:
-            self.review_worker.deleteLater()
-        self.review_worker = None
 
     def close_review(self) -> None:
         self.review_data = None
@@ -589,8 +519,8 @@ class StagingPublicationService(QObject):
         client = self._client()
         if client is None:
             return
-        worker = StagingWorker(client, self.host.runtime.identity(), "check", check=name)
-        self.check_worker = worker
+        worker = staging_worker(client, self.host.runtime.identity(), "check", check=name)
+        track(self, "check_worker", worker, after=self._on_check_finished)
         self.running_check = name
         worker.complete.connect(self._on_check_complete)
         worker.failed.connect(
@@ -598,21 +528,16 @@ class StagingPublicationService(QObject):
                 f"Check {name} failed to run", message
             )
         )
-        worker.finished.connect(self._on_check_finished)
         self.host.set_status(f"Running check {name} against the staged snapshot…")
         self.host.stateChanged.emit()
         self.host.reviewChanged.emit()
         worker.start()
 
-    @Slot(dict)
+    @Slot(object)
     def _on_check_complete(self, result: dict[str, Any]) -> None:
         self.host.set_status(f"Check {result.get('name', '')}: {result.get('outcome', 'done')}")
 
-    @Slot()
     def _on_check_finished(self) -> None:
-        if self.check_worker:
-            self.check_worker.deleteLater()
-        self.check_worker = None
         self.running_check = ""
         self.host.stateChanged.emit()
         self.host.reviewChanged.emit()
@@ -706,13 +631,12 @@ class StagingPublicationService(QObject):
             proceed()
             return
         self._pending_leave = proceed
-        worker = StagingWorker(
+        worker = staging_worker(
             GatewayClient(connection), self.host.runtime.identity(), "inspect"
         )
-        self.action_worker = worker
         worker.complete.connect(lambda result: self._on_leave_inspected(result, closing))
         worker.failed.connect(lambda _message: self.resolve_leave("keep"))
-        worker.finished.connect(self._on_action_finished)
+        track(self, "action_worker", worker, after=self.host.stateChanged.emit)
         self.host.set_status("Checking staged changes…")
         worker.start()
 

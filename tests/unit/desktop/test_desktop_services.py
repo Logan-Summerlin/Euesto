@@ -26,7 +26,6 @@ from shared.events import EventEnvelope
 from shared.policy import WorkspacePolicy, parse_policy
 from shared.responses import GatewayStatus
 from shared.tools import PublishManifest, PublishOperation
-from src.connection import HealthResult, HealthState
 from src.desktop import (
     ConversationService,
     GenerationService,
@@ -36,9 +35,10 @@ from src.desktop import (
 )
 from src.desktop import runtime as runtime_module
 from src.desktop import staging_publication as staging_module
+from src.desktop.runtime import HealthResult, HealthState
 from src.gateway_client import GatewayConnection, GatewayError
 from src.storage import Storage
-from src.workers import AgentWorker, StagingWorker
+from src.workers import AgentWorker, staging_worker
 from src.workspace_broker import workspace_id
 
 
@@ -663,7 +663,8 @@ class FakePublicationWorker:
         self.manifest = manifest
         self.options = options
         self.continuation_client = None
-        self.complete = self.failed = self.finished = Recorder()
+        self.complete = self.failed = Recorder()
+        self.finished = Hook()
 
     def start(self) -> None:
         FakePublicationWorker.started.append(self)
@@ -724,7 +725,7 @@ def test_multi_batch_publication_confirms_each_batch_and_offers_retry(host, stag
         }
     )
     assert host.statuses[-1] == "Published 1 file(s) (batch 1 of 2); checkpoint abcdef12"
-    service._on_publication_finished()
+    FakePublicationWorker.started[0].finished.emit()
     assert host.confirmations["publish:pub:2"][0] == "Publish batch 2 of 2?"
     host.accept("publish:pub:2")
     assert FakePublicationWorker.started[-1].manifest.batch_index == 2
@@ -748,7 +749,7 @@ def test_auto_multi_batch_publication_continues_without_prompts(host, staging) -
             "next_manifest": following.to_dict(),
         }
     )
-    service._on_publication_finished()
+    FakePublicationWorker.started[0].finished.emit()
     assert (
         host.confirmations == {} and FakePublicationWorker.started[-1].manifest.batch_index == 2
     )
@@ -770,7 +771,7 @@ def test_idle_publication_finish_resumes_queued_input(host, staging) -> None:
     resumed: list[int] = []
     host.generation.continue_queued_input = lambda: resumed.append(1)
     service.start_publication(_manifest(), auto=False)
-    service._on_publication_finished()
+    FakePublicationWorker.started[0].finished.emit()
     assert resumed == [1] and not service.busy
 
 
@@ -832,7 +833,7 @@ class ImmediateTimer:
 def ready_staging(host, staging, monkeypatch):
     service, _stopped = staging
     FakeStagingWorker.started = []
-    monkeypatch.setattr(staging_module, "StagingWorker", FakeStagingWorker)
+    monkeypatch.setattr(staging_module, "staging_worker", FakeStagingWorker)
     monkeypatch.setattr(staging_module, "QTimer", ImmediateTimer)
     host.runtime.connection = lambda: GatewayConnection(token="t" * 43)
     host.runtime.workspace_ready = lambda: True
@@ -1075,7 +1076,7 @@ def test_staging_worker_publish_and_rebase_actions_call_the_gateway() -> None:
         ("rebase", {"keep_staged": ["a.py"]}),
         ("inspect", None),
     ):
-        worker = StagingWorker(client, "ws", action, resolutions)
+        worker = staging_worker(client, "ws", action, resolutions)
         worker.complete.connect(results.append)
         worker.run()
     assert calls == [

@@ -11,7 +11,7 @@ from shared.events import EventEnvelope
 from shared.tools import PublishManifest
 
 from .gateway_client import GatewayClient, GatewayError
-from .models import ModelOption, RequestOptions, ServerToolOptions
+from .models import RequestOptions, ServerToolOptions
 from .workspace_broker import BrokerError, PublicationLedger, WorkspaceBroker, describe_progress
 
 T = TypeVar("T")
@@ -29,21 +29,29 @@ def _attempt(action: Callable[[], T], unexpected: str) -> tuple[T | None, str | 
         return None, f"{unexpected}: {exc}"
 
 
-class CatalogWorker(QThread):
-    complete = Signal(object)
-    failed = Signal(str)
+def track(
+    owner: object, attr: str, worker: QThread, after: Callable[[], None] | None = None
+) -> None:
+    """Hold ``worker`` in ``owner.<attr>`` until it finishes, then release and delete it and
+    call ``after``. A worker that was replaced or stopped meanwhile is only deleted."""
+    setattr(owner, attr, worker)
 
-    def __init__(self, gateway: GatewayClient):
-        super().__init__()
-        self.gateway = gateway
+    def finished() -> None:
+        if getattr(owner, attr) is worker:
+            setattr(owner, attr, None)
+        worker.deleteLater()
+        if after is not None:
+            after()
 
-    def run(self) -> None:
-        try:
-            raw_models, fetched_at = self.gateway.fetch_models()
-            models = [ModelOption.from_json(item) for item in raw_models]
-            self.complete.emit({"models": models, "fetched_at": fetched_at})
-        except EXPECTED_ERRORS as exc:
-            self.failed.emit(str(exc))
+    worker.finished.connect(finished)
+
+
+def stop_thread(worker: Any, grace_ms: int) -> None:
+    """Ask ``worker`` to stop, then terminate it if it outlives ``grace_ms``."""
+    worker.stop()
+    if not worker.wait(grace_ms):
+        worker.terminate()
+        worker.wait(500)
 
 
 class _StreamWorker(QThread):
@@ -230,8 +238,16 @@ class CallWorker(QThread):
             self.complete.emit(result)
 
 
-class StagingWorker(QThread):
-    """Run one staging request against the gateway off the UI thread.
+def staging_worker(
+    client: GatewayClient,
+    workspace_id: str,
+    action: str,
+    resolutions: dict[str, list[str]] | None = None,
+    *,
+    paths: tuple[str, ...] | None = None,
+    check: str = "",
+) -> CallWorker:
+    """A worker for one staging request against the gateway.
 
     Actions: ``inspect``, ``discard``, ``publish`` (the first batch of staged work, or of only
     ``paths`` for a partial publication, emitted as ``{"manifest": ...}``), ``rebase`` (absorb
@@ -239,58 +255,28 @@ class StagingWorker(QThread):
     ``review`` (changes with per-file diffs and declared check results, plan 4.4), and
     ``check`` (run the declared check named ``check``, plan 3.4).
     """
-
-    complete = Signal(dict)
-    failed = Signal(str)
-
-    def __init__(
-        self,
-        client: GatewayClient,
-        workspace_id: str,
-        action: str,
-        resolutions: dict[str, list[str]] | None = None,
-        *,
-        paths: tuple[str, ...] | None = None,
-        check: str = "",
-    ):
-        super().__init__()
-        self.client = client
-        self.workspace_id = workspace_id
-        self.action = action
-        self.resolutions = resolutions or {}
-        self.paths = paths
-        self.check = check
-
-    def run(self) -> None:
-        requests = {
-            "discard": (self.client.discard_staging, "discard"),
-            "publish": (
-                lambda workspace: {
-                    "manifest": self.client.staged_publication(workspace, self.paths).to_dict()
-                },
-                "publication",
+    choices = resolutions or {}
+    requests: dict[str, tuple[Callable[[], object], str]] = {
+        "discard": (lambda: client.discard_staging(workspace_id), "discard"),
+        "publish": (
+            lambda: {"manifest": client.staged_publication(workspace_id, paths).to_dict()},
+            "publication",
+        ),
+        "review": (lambda: client.review_staging(workspace_id), "review"),
+        "check": (lambda: client.run_check(workspace_id, check), "check"),
+        "rebase": (
+            lambda: client.rebase_staging(
+                workspace_id,
+                keep_staged=choices.get("keep_staged", ()),
+                take_host=choices.get("take_host", ()),
             ),
-            "review": (lambda workspace: self.client.review_staging(workspace), "review"),
-            "check": (lambda workspace: self.client.run_check(workspace, self.check), "check"),
-            "rebase": (
-                lambda workspace: self.client.rebase_staging(
-                    workspace,
-                    keep_staged=self.resolutions.get("keep_staged", ()),
-                    take_host=self.resolutions.get("take_host", ()),
-                ),
-                "rebase",
-            ),
-        }
-        request, description = requests.get(
-            self.action, (self.client.inspect_staging, "inspection")
-        )
-        result, error = _attempt(
-            lambda: request(self.workspace_id), f"Unexpected staging {description} error"
-        )
-        if error is None:
-            self.complete.emit(result)
-        else:
-            self.failed.emit(error)
+            "rebase",
+        ),
+    }
+    request, description = requests.get(
+        action, (lambda: client.inspect_staging(workspace_id), "inspection")
+    )
+    return CallWorker(request, f"Unexpected staging {description} error")
 
 
 class PublicationWorker(QThread):

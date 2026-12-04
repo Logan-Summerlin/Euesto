@@ -19,7 +19,7 @@ from shared.policy import (
 
 from ..runtime_manager import RuntimeSettings, SetupRequest
 from ..storage import Storage
-from ..workers import CallWorker
+from ..workers import CallWorker, track
 from .host import BridgeHost
 
 # Keys this service keeps in the desktop's workspace configuration. Only ``policy`` is synced
@@ -366,20 +366,13 @@ class PolicyService(QObject):
         worker.failed.connect(
             lambda message: self.host.errorRequested.emit("Egress audit log", message)
         )
-        worker.finished.connect(self._audit_finished)
-        self.audit_worker = worker
+        track(self, "audit_worker", worker)
         worker.start()
 
     @Slot(object)
     def _audit_loaded(self, entries: object) -> None:
         self.audit = [item for item in entries or () if isinstance(item, dict)]
         self.host.policyChanged.emit()
-
-    @Slot()
-    def _audit_finished(self) -> None:
-        if self.audit_worker:
-            self.audit_worker.deleteLater()
-        self.audit_worker = None
 
     # -- QML view ------------------------------------------------------------------------
 

@@ -14,7 +14,7 @@ from ..run_meter import RunMeter
 from ..settings import app_data_dir, get_api_key
 from ..storage import Storage
 from ..transcript import compact_activity_event
-from ..workers import AgentWorker, ChatWorker
+from ..workers import AgentWorker, ChatWorker, track
 from .host import BridgeHost
 
 MODES = ("chat", "plan", "agent")
@@ -442,14 +442,13 @@ class GenerationService(QObject):
         worker.start()
 
     def _attach(self, worker: ChatWorker | AgentWorker) -> None:
-        self.worker = worker
+        track(self, "worker", worker, after=self._worker_finished)
         self.meter = RunMeter()
         self.host.meterChanged.emit()
         worker.runStarted.connect(self.on_run_started)
         worker.chunk.connect(self.on_stream_chunk)
         worker.complete.connect(self.on_stream_complete)
         worker.failed.connect(self.on_stream_error)
-        worker.finished.connect(self.on_worker_finished)
 
     def resume_run(self, run_id: str, *, new_budget: bool = False) -> None:
         connection = self.host.runtime.connection()
@@ -665,11 +664,7 @@ class GenerationService(QObject):
         self.host.history.refresh_transcript()
         self.host.stateChanged.emit()
 
-    @Slot()
-    def on_worker_finished(self) -> None:
-        if self.worker:
-            self.worker.deleteLater()
-        self.worker = None
+    def _worker_finished(self) -> None:
         self.host.stateChanged.emit()
         if self.host.staging.publishing:
             return

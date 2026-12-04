@@ -2,14 +2,21 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
 from shared.responses import GatewayStatus
 
-from ..connection import GatewayHealthWorker, HealthResult, HealthState
-from ..gateway_client import DEFAULT_GATEWAY_URL, GatewayClient, GatewayConnection, GatewayError
+from ..gateway_client import (
+    DEFAULT_GATEWAY_URL,
+    GatewayClient,
+    GatewayConnection,
+    GatewayError,
+    IncompatibleGatewayError,
+)
 from ..runtime_manager import RuntimeManager, RuntimeResult
 from ..settings import (
     app_data_dir,
@@ -18,10 +25,38 @@ from ..settings import (
     save_gateway_token,
 )
 from ..storage import Storage
-from ..workers import CallWorker
+from ..workers import CallWorker, track
 from ..workspace_broker import BrokerError, canonical_workspace, workspace_id
 from .conversations import local_path
 from .host import BridgeHost
+
+
+class HealthState(StrEnum):
+    DISCONNECTED = "disconnected"
+    READY = "ready"
+    DEGRADED = "degraded"
+    INCOMPATIBLE = "incompatible"
+
+
+@dataclass(frozen=True, slots=True)
+class HealthResult:
+    state: HealthState
+    message: str
+    status: GatewayStatus | None = None
+
+
+def gateway_health(connection: GatewayConnection) -> HealthResult:
+    """Query the gateway's status; every gateway failure is a health state, not an error."""
+    try:
+        status = GatewayClient(connection).status()
+    except IncompatibleGatewayError as exc:
+        return HealthResult(HealthState.INCOMPATIBLE, str(exc))
+    except GatewayError as exc:
+        return HealthResult(HealthState.DISCONNECTED, str(exc))
+    if status.ready:
+        return HealthResult(HealthState.READY, "Gateway ready", status)
+    return HealthResult(HealthState.DEGRADED, "Gateway degraded", status)
+
 
 BUSY_RUNTIME_STATES = frozenset({"starting", "stopping", "pulling", "building", "checking"})
 RUNTIME_LABELS = {
@@ -69,7 +104,7 @@ class RuntimeService(QObject):
         # The agent phase's network mode (plan 5.3): ``registries`` only for an Agent session
         # that opted in; it never outlives the workspace or the app.
         self.network_mode = "none"
-        self.health_worker: GatewayHealthWorker | None = None
+        self.health_worker: CallWorker | None = None
         self.gateway_token = get_gateway_session_token() or get_gateway_token() or ""
         self.closing = False
         self._recheck_requested = False
@@ -273,10 +308,9 @@ class RuntimeService(QObject):
                 HealthResult(HealthState.DISCONNECTED, "Gateway token not configured")
             )
             return
-        worker = GatewayHealthWorker(connection)
+        worker = CallWorker(lambda: gateway_health(connection), "Unexpected gateway error")
         worker.complete.connect(self._health_complete)
-        worker.finished.connect(self._health_finished)
-        self.health_worker = worker
+        track(self, "health_worker", worker, after=self._health_finished)
         worker.start()
 
     @Slot(object)
@@ -284,11 +318,7 @@ class RuntimeService(QObject):
         if isinstance(result, HealthResult):
             self.apply_health(result)
 
-    @Slot()
     def _health_finished(self) -> None:
-        if self.health_worker:
-            self.health_worker.deleteLater()
-        self.health_worker = None
         if self._recheck_requested and not self.closing:
             self._recheck_requested = False
             QTimer.singleShot(0, self.check_gateway)
@@ -438,20 +468,13 @@ class RuntimeService(QObject):
         worker.failed.connect(
             lambda message: self.host.errorRequested.emit("Staged sessions", message)
         )
-        worker.finished.connect(self._sessions_finished)
-        self.sessions_worker = worker
+        track(self, "sessions_worker", worker)
         worker.start()
 
     @Slot(object)
     def _sessions_listed(self, sessions: object) -> None:
         self.staged_sessions = [item for item in sessions or () if isinstance(item, dict)]
         self.host.settingsChanged.emit()
-
-    @Slot()
-    def _sessions_finished(self) -> None:
-        if self.sessions_worker:
-            self.sessions_worker.deleteLater()
-        self.sessions_worker = None
 
     def shutdown(self) -> None:
         self.closing = True

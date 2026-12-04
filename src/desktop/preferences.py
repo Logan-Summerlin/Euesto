@@ -20,7 +20,7 @@ from ..controllers import compaction_threshold_tokens
 from ..extensions import available_skills
 from ..gateway_client import DEFAULT_GATEWAY_URL, GatewayClient, GatewayError
 from ..model_catalog import ModelCatalog, agent_capable, model_warnings, price_text
-from ..models import RequestOptions, model_context_length
+from ..models import ModelOption, RequestOptions, model_context_length
 from ..runtime_manager import (
     DEFAULT_GIT_HISTORY_DEPTH,
     DEFAULT_RETENTION_DAYS,
@@ -31,7 +31,7 @@ from ..runtime_manager import (
 )
 from ..settings import app_data_dir, get_api_key, save_api_key
 from ..storage import Storage
-from ..workers import CatalogWorker
+from ..workers import CallWorker, track
 from .host import BridgeHost
 
 SERVER_TOOLS = ("web_search", "web_fetch", "datetime")
@@ -106,6 +106,14 @@ def _saved_investigation_entry(model_id: str) -> dict[str, Any]:
     }
 
 
+def _fetch_catalog(client: GatewayClient) -> dict[str, object]:
+    raw_models, fetched_at = client.fetch_models()
+    return {
+        "models": [ModelOption.from_json(item) for item in raw_models],
+        "fetched_at": fetched_at,
+    }
+
+
 def _request_options(values: dict[str, Any]) -> RequestOptions:
     """Per-model request options from saved JSON or the QML options dialog."""
     effort = optional_string(values.get("reasoning_effort"))
@@ -135,7 +143,7 @@ class SettingsService(QObject):
         self.host = host
         self.storage = storage
         self.catalog = catalog or ModelCatalog(storage)
-        self.catalog_worker: CatalogWorker | None = None
+        self.catalog_worker: CallWorker | None = None
         self.catalog_autorefresh_attempted = False
         self.permissions: list[dict[str, Any]] = []
         self.commands: list[dict[str, Any]] = []
@@ -370,13 +378,13 @@ class SettingsService(QObject):
                     "Open Settings → Connection and store the local gateway token first.",
                 )
             return
-        worker = CatalogWorker(GatewayClient(connection))
+        client = GatewayClient(connection)
+        worker = CallWorker(lambda: _fetch_catalog(client), "Unexpected model catalog error")
         worker.complete.connect(self._catalog_complete)
         worker.failed.connect(
             self._catalog_failed if report_errors else self._background_catalog_failed
         )
-        worker.finished.connect(self._catalog_finished)
-        self.catalog_worker = worker
+        track(self, "catalog_worker", worker)
         worker.start()
 
     @Slot(str)
@@ -396,12 +404,6 @@ class SettingsService(QObject):
         ):
             self.catalog.cache(result["models"], result["fetched_at"])
             self.host.reload_models()
-
-    @Slot()
-    def _catalog_finished(self) -> None:
-        if self.catalog_worker:
-            self.catalog_worker.deleteLater()
-        self.catalog_worker = None
 
     # -- prompt commands and presets ---------------------------------------------------
 

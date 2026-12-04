@@ -30,6 +30,7 @@ from shared.policy import (
 from shared.responses import GatewayStatus
 
 from .gateway_client import DEFAULT_GATEWAY_URL
+from .workers import stop_thread, track
 from .workspace_broker import canonical_workspace, workspace_id
 
 PROJECT_NAME = "local-openrouter-chat"
@@ -1115,8 +1116,8 @@ class RuntimeManager(QObject):
 
     def ensure(self, workspace: Path | None, settings: RuntimeSettings | None = None) -> None:
         target = RuntimeTarget.from_workspace(workspace)
-        self.stop_worker()
-        self.stop_setup()
+        self._stop("worker", 1500)
+        self._stop("setup_worker", 5000)
         self.target = target
         self.session = None
         self.setupStarted.emit()
@@ -1134,23 +1135,19 @@ class RuntimeManager(QObject):
         worker.progress.connect(self.progressChanged)
         worker.succeeded.connect(self._ready)
         worker.failed.connect(self._failed)
-        worker.finished.connect(self._finished)
-        self.worker = worker
+        track(self, "worker", worker)
         worker.start()
 
-    def stop_worker(self) -> None:
-        worker = self.worker
-        if worker is None:
-            return
-        worker.stop()
-        if not worker.wait(1500):
-            worker.terminate()
-            worker.wait(500)
-        self.worker = None
+    def _stop(self, attr: str, grace_ms: int) -> None:
+        """Stop the runtime or setup worker held in ``attr``, waiting up to ``grace_ms``."""
+        worker = getattr(self, attr)
+        if worker is not None:
+            stop_thread(worker, grace_ms)
+            setattr(self, attr, None)
 
     def shutdown(self) -> None:
         target = self.target
-        self.stop_worker()
+        self._stop("worker", 1500)
         docker = locate_docker()
         compose_file = self.bundle / "docker" / "compose.yaml"
         if docker is None or not compose_file.is_file():
@@ -1159,7 +1156,7 @@ class RuntimeManager(QObject):
             **os.environ,
             "LOCAL_CHAT_SECRETS_DIR": str(self.data_dir / "gateway-session"),
         }
-        self.stop_setup()
+        self._stop("setup_worker", 5000)
         agent = bool(target and target.workspace)
         # The setup overlays name the proxy too, so `down` removes it whichever ran last.
         overlays: tuple[Path, ...] = ()
@@ -1211,25 +1208,8 @@ class RuntimeManager(QObject):
         worker.output.connect(self.dependencyOutput)
         worker.succeeded.connect(lambda result: self.dependencySetupFinished.emit(True, result))
         worker.failed.connect(lambda message: self.dependencySetupFinished.emit(False, message))
-        worker.finished.connect(self._setup_finished)
-        self.setup_worker = worker
+        track(self, "setup_worker", worker)
         worker.start()
-
-    def stop_setup(self) -> None:
-        worker = self.setup_worker
-        if worker is None:
-            return
-        worker.stop()
-        if not worker.wait(5000):
-            worker.terminate()
-            worker.wait(500)
-        self.setup_worker = None
-
-    def _setup_finished(self) -> None:
-        worker = self.setup_worker
-        if worker is not None:
-            worker.deleteLater()
-        self.setup_worker = None
 
     def egress_audit(self, limit: int = 200) -> list[dict[str, object]]:
         """Recent proxy decisions, newest first: kept entries plus the live proxy's log when
@@ -1304,12 +1284,6 @@ class RuntimeManager(QObject):
     def _failed(self, message: str) -> None:
         self.failed.emit(message)
         self.setupFinished.emit(False)
-
-    def _finished(self) -> None:
-        worker = self.worker
-        if worker is not None:
-            worker.deleteLater()
-        self.worker = None
 
 
 def _redact_output(
