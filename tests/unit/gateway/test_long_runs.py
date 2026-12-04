@@ -471,6 +471,35 @@ def test_wall_time_reserve_funds_the_summary(monkeypatch) -> None:
     assert provider.payloads[-1]["tool_choice"] == "none"
 
 
+def test_a_bash_call_with_under_a_second_left_winds_the_run_down(monkeypatch) -> None:
+    clock = {"now": 1_000.0}
+    monkeypatch.setattr(budgets_module.time, "monotonic", lambda: clock["now"])
+    # No summary reserve, so the turn reaches its bash call with half a second left.
+    monkeypatch.setattr(budgets_module.RunBudget, "reserve_seconds", property(lambda _: 0.0))
+    from server.agent import runtime as runtime_module
+    from tests.unit.gateway.test_harness_loop import Provider
+
+    def advance(count: int) -> None:
+        if count == 1:
+            clock["now"] += 1_799.5
+
+    provider = Provider([tools_turn(call("b", "bash", {"command": "pytest -q"}))])
+    provider.on_call = advance
+    monkeypatch.setattr(runtime_module, "agent_turn", provider)
+    events: list = []
+
+    async def append(_run_id, kind, payload):
+        events.append((kind, payload))
+
+    executor = ScriptedExecutor()
+    runtime = AgentRuntime(executor, AllowApprovals(), append)
+    asyncio.run(runtime.run("run-1", make_request(), "key"))
+    assert "run.failed" not in kinds(events)
+    assert events[-1][0] == "run.paused"
+    assert events[-1][1]["reason"] == "budget" and events[-1][1]["budget_name"] == "wall-time"
+    assert [request.tool for request in executor.requests] == []
+
+
 # -- 3.6 investigation from Plan ----------------------------------------------------------
 
 

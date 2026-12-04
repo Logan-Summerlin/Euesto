@@ -2499,11 +2499,15 @@ def _declared_checks(config: dict[str, Any]) -> dict[str, str]:
 
 
 def _clamp_bash_timeout(arguments: dict[str, Any], budget: RunBudget) -> None:
-    """Never let one command outlive the run's remaining wall time."""
+    """Never let one command outlive the run's remaining wall time.
+
+    Under a second left is a spent wall-time budget: the loop winds the run down.
+    """
     remaining = budget.remaining_wall_seconds
     if remaining < 1:
-        budget.check()
-        raise RuntimeError("wall-time budget exhausted before Bash could start")
+        raise BudgetExceededError(
+            "wall-time", budget.elapsed_seconds, budget.max_wall_seconds, "seconds"
+        )
     requested = arguments.get("timeout_seconds", 60)
     if isinstance(requested, int) and not isinstance(requested, bool):
         arguments["timeout_seconds"] = min(requested, max(1, int(remaining)))
