@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -9,29 +8,17 @@ from executor.app import ExecutorService
 from executor.tools.status import MAX_STATUS_DIFF_BYTES, MAX_STATUS_DIFF_LINES
 from shared.permissions import PermissionDecision, resolve_permission
 from shared.tools import ToolRequest
-from tests.helpers import executor_config
-
-
-def _service(tmp_path: Path, files: dict[str, str] | None = None) -> ExecutorService:
-    source = tmp_path / "source"
-    source.mkdir()
-    for relative, content in (files or {}).items():
-        path = source / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-    return ExecutorService(executor_config(source))
+from tests.helpers import executor_service, run_tool
 
 
 def _status(service: ExecutorService, **arguments):
-    result = asyncio.run(
-        service.execute(ToolRequest("status-1", "run", "status", "agent", arguments))
-    )
+    result = run_tool(service, "status", arguments)
     assert result.ok, result.to_dict()
     return result
 
 
 def test_status_reports_an_empty_staging_area(tmp_path: Path) -> None:
-    result = _status(_service(tmp_path, {"a.txt": "one\n"}))
+    result = _status(executor_service(tmp_path, {"a.txt": "one\n"}))
     assert result.data["staged"] is False
     assert result.data["publication"] == "no_changes"
     assert result.data["changes"] == []
@@ -41,7 +28,7 @@ def test_status_reports_an_empty_staging_area(tmp_path: Path) -> None:
 
 @pytest.mark.posix
 def test_status_reports_every_kind_of_change_with_review_metadata(tmp_path: Path) -> None:
-    service = _service(
+    service = executor_service(
         tmp_path,
         {
             "keep.txt": "keep\n",
@@ -93,12 +80,8 @@ def test_status_reports_every_kind_of_change_with_review_metadata(tmp_path: Path
 
 
 def test_status_excludes_secret_metadata_and_checkpoint_content(tmp_path: Path) -> None:
-    service = _service(tmp_path, {"a.txt": "a\n"})
-    write = asyncio.run(
-        service.execute(
-            ToolRequest("w", "run", "write", "agent", {"path": "a.txt", "content": "b\n"})
-        )
-    )
+    service = executor_service(tmp_path, {"a.txt": "a\n"})
+    write = run_tool(service, "write", {"path": "a.txt", "content": "b\n"})
     assert write.ok and write.data["checkpoint_id"]
     work = service.config.work_root
     (work / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
@@ -113,11 +96,9 @@ def test_status_excludes_secret_metadata_and_checkpoint_content(tmp_path: Path) 
     assert reported == ["a.txt", "a.txt"]
     assert "secret" not in result.output and ".local-chat" not in result.output
     # Investigation may review staged changes from a Plan run (3.6); it stays read-only.
-    reviewed = asyncio.run(service.execute(ToolRequest("s", "run", "status", "plan", {})))
+    reviewed = run_tool(service, "status", mode="plan")
     assert reviewed.ok and "a.txt" in reviewed.output and "secret" not in reviewed.output
-    denied = asyncio.run(
-        service.execute(ToolRequest("s2", "run", "status", "agent", {"paths": [".env"]}))
-    )
+    denied = run_tool(service, "status", {"paths": [".env"]})
     assert not denied.ok
 
 
@@ -126,7 +107,7 @@ def test_status_diffs_are_bounded_by_bytes_and_lines(tmp_path: Path) -> None:
         f"f{index}.txt": "".join(f"line {line} of file {index}\n" for line in range(400))
         for index in range(6)
     }
-    service = _service(tmp_path, files)
+    service = executor_service(tmp_path, files)
     work = service.config.work_root
     for relative in files:
         (work / relative).write_text(
@@ -147,7 +128,7 @@ def test_status_diffs_are_bounded_by_bytes_and_lines(tmp_path: Path) -> None:
 
 
 def test_status_paginates_filters_and_describes_binary_files(tmp_path: Path) -> None:
-    service = _service(tmp_path, {"docs/readme.md": "hi\n"})
+    service = executor_service(tmp_path, {"docs/readme.md": "hi\n"})
     work = service.config.work_root
     for index in range(5):
         (work / "src").mkdir(exist_ok=True)
@@ -172,7 +153,7 @@ def test_status_paginates_filters_and_describes_binary_files(tmp_path: Path) -> 
 def test_status_is_read_only_and_needs_no_approval(tmp_path: Path) -> None:
     request = ToolRequest("s", "run", "status", "agent", {})
     assert resolve_permission(request, "workspace") == PermissionDecision.ALLOW_RUN
-    service = _service(tmp_path, {"a.txt": "a\n"})
+    service = executor_service(tmp_path, {"a.txt": "a\n"})
     (service.config.work_root / "a.txt").write_text("b\n", encoding="utf-8")
     before = service.snapshot
     _status(service, include_diffs=True)

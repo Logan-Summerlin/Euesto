@@ -16,8 +16,7 @@ from server.journal import JournalStore
 from server.service import MAX_STEERING_CHARS, GatewayService, GatewayServiceError
 from shared.permissions import PermissionDecision, PermissionRule, rule_from_request
 from shared.tools import PublishManifest, ToolRequest
-
-TOKEN = "t" * 43
+from tests.helpers import TOKEN
 
 
 class _Runtime:

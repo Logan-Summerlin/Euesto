@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import asyncio
 import errno
 import re
 from pathlib import Path
@@ -16,7 +15,7 @@ from executor.errors import ERROR_CODES, ExecutorToolError, classify_error
 from executor.paths import UnsafePath
 from executor.permissions import enforce_capability
 from shared.tools import ToolRequest
-from tests.helpers import executor_config
+from tests.helpers import executor_service, run_tool
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -93,23 +92,15 @@ SCENARIOS = [
 
 
 def _service(tmp_path: Path) -> ExecutorService:
-    source = tmp_path / "source"
-    (source / "dir").mkdir(parents=True)
-    (source / "a.txt").write_text("hello world\n", encoding="utf-8")
-    (source / "bin.dat").write_bytes(b"\x00\xff\x00binary")
-    (source / "dir" / "b.txt").write_text("b\n", encoding="utf-8")
-    return ExecutorService(
-        executor_config(source, max_write_bytes=100, max_bash_stdin_bytes=100)
-    )
+    files = {"a.txt": "hello world\n", "bin.dat": b"\x00\xff\x00binary", "dir/b.txt": "b\n"}
+    return executor_service(tmp_path, files, max_write_bytes=100, max_bash_stdin_bytes=100)
 
 
 def _codes(tmp_path: Path) -> list[tuple[str, str]]:
     service = _service(tmp_path)
     observed = []
     for index, (tool, mode, arguments, _expected) in enumerate(SCENARIOS):
-        result = asyncio.run(
-            service.execute(ToolRequest(f"r{index}", "run", tool, mode, arguments))
-        )
+        result = run_tool(service, tool, arguments, mode=mode, request_id=f"r{index}")
         assert not result.ok, (tool, arguments)
         observed.append((result.error_code, result.output))
     return observed

@@ -8,16 +8,12 @@ from executor.app import ExecutorService
 from executor.staging import advance_published_staging, sha256_file, workspace_changes
 from shared.tools import PublishManifest, PublishOperation
 from src.workspace_broker import WorkspaceBroker
-from tests.helpers import executor_config
+from tests.helpers import executor_service
 
 
 def _service(tmp_path: Path, **files: str) -> tuple[ExecutorService, Path, Path]:
-    source = tmp_path / "source"
-    work = tmp_path / "work"
-    source.mkdir()
-    for name, text in files.items():
-        (source / name).write_text(text, encoding="utf-8")
-    return ExecutorService(executor_config(source)), source, work
+    service = executor_service(tmp_path, files)
+    return service, service.config.source_root, service.config.work_root
 
 
 def _publish(service: ExecutorService, source: Path, tmp_path: Path) -> PublishManifest:

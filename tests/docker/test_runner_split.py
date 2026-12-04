@@ -19,13 +19,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.docker.conftest import COMPOSE, ROOT, WORKSPACE_KEY, _available, _env, _run
+
 pytestmark = pytest.mark.docker
 
-ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ["docker", "compose", "--file", str(ROOT / "docker" / "compose.yaml")]
 PROJECT = "local-openrouter-chat"
 RUNNER_IMAGE = "local-openrouter-chat-runner-python:1.1.0"
-WORKSPACE_KEY = "c1c1c1c1c1c1"
 # Every in-test ceiling stays below the docker tier's own deadline (scripts/validate.py), so a
 # stuck build reports itself instead of the harness killing the tier with no name.
 RUNNER_BUILD_TIMEOUT_SECONDS = 1200
@@ -52,50 +51,6 @@ mknod /work/.dev c 1 3 2>/dev/null && fail "device nodes can be created"
 rm -f /work/.probe /work/.probe.c
 echo ISOLATED
 """
-
-
-def _available() -> bool:
-    return bool(
-        shutil.which("docker")
-        and os.environ.get("LOCAL_CHAT_SECRETS_DIR")
-        and os.environ.get("LOCAL_CHAT_WORKSPACE")
-    )
-
-
-def _env(**extra: str) -> dict[str, str]:
-    return {
-        **os.environ,
-        "LOCAL_CHAT_WORKSPACE_ID": os.environ.get("LOCAL_CHAT_WORKSPACE_ID", "ci-workspace"),
-        "LOCAL_CHAT_WORKSPACE_KEY": WORKSPACE_KEY,
-        # The fixture workspace holds a handful of files, and a hosted CI runner has far less
-        # free space than the production 8 GB work capacity: with the default `coding` profile
-        # the executor exits at seed time ("Configured work capacity exceeds the actual /work
-        # capacity") and the whole agent profile never becomes healthy. The `small` profile's
-        # 512 MB staging and checkpoint limits need 2 GB, which every runner has.
-        "LOCAL_CHAT_EXECUTOR_PROFILE": "small",
-        "LOCAL_CHAT_WORK_CAPACITY_BYTES": "3000000000",
-        **extra,
-    }
-
-
-def _run(
-    arguments: list[str],
-    *,
-    check: bool = True,
-    timeout: int = 900,
-    env: dict[str, str] | None = None,
-    stdin: str | None = None,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        arguments,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=check,
-        env=env or _env(),
-        input=stdin,
-    )
 
 
 def _render(**extra: str) -> dict:

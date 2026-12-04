@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import shutil
 import subprocess
@@ -11,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from executor.app import ExecutorService
-from shared.tools import PublicationReceipt, ToolRequest
-from tests.helpers import executor_config
+from shared.tools import PublicationReceipt
+from tests.helpers import executor_config, run_tool
 
 pytestmark = [
     pytest.mark.posix,
@@ -39,10 +38,6 @@ def git(cwd: Path, *arguments: str) -> str:
         text=True,
         check=True,
     ).stdout
-
-
-def run(service: ExecutorService, tool: str, arguments: dict):
-    return asyncio.run(service.execute(ToolRequest("req", "run", tool, "agent", arguments)))
 
 
 @pytest.fixture
@@ -90,9 +85,11 @@ def test_git_diff_against_the_base_shows_exactly_the_agents_changes(repository: 
     # The user's uncommitted work shows against HEAD, not against the base.
     assert "edited.txt" in git(work, "diff", "--name-only", "HEAD")
 
-    assert run(service, "edit", {"path": "kept.txt", "old_str": "two", "new_str": "three"}).ok
-    assert run(service, "bash", {"command": "rm removed.txt && echo x > created.txt"}).ok
-    status = run(service, "status", {})
+    assert run_tool(
+        service, "edit", {"path": "kept.txt", "old_str": "two", "new_str": "three"}
+    ).ok
+    assert run_tool(service, "bash", {"command": "rm removed.txt && echo x > created.txt"}).ok
+    status = run_tool(service, "status", {})
     expected = {
         ("M" if item["operation"] == "update" else "D"): item["path"]
         for item in status.data["changes"]
@@ -110,8 +107,8 @@ def test_git_diff_against_the_base_shows_exactly_the_agents_changes(repository: 
 def test_publication_moves_the_base_and_git_never_reaches_a_manifest(repository: Path) -> None:
     service = ExecutorService(executor_config(repository))
     work = service.config.work_root
-    assert run(service, "write", {"path": "kept.txt", "content": "published\n"}).ok
-    assert run(service, "bash", {"command": "git status --short > /dev/null"}).ok
+    assert run_tool(service, "write", {"path": "kept.txt", "content": "published\n"}).ok
+    assert run_tool(service, "bash", {"command": "git status --short > /dev/null"}).ok
     manifest = service.manifest("run", "approval")
     assert [operation.path for operation in manifest.operations] == ["kept.txt"]
     assert not any(".git" in operation.path for operation in manifest.operations)
@@ -133,7 +130,7 @@ def test_base_updates_never_follow_links_planted_in_git(
     objects = work / ".git" / "objects"
     shutil.rmtree(objects)
     os.symlink(planted, objects)
-    assert run(service, "write", {"path": "kept.txt", "content": "next\n"}).ok
+    assert run_tool(service, "write", {"path": "kept.txt", "content": "next\n"}).ok
     manifest = service.manifest("run", "approval")
     service.mark_published(PublicationReceipt.from_manifest(manifest))
     assert list(planted.iterdir()) == []

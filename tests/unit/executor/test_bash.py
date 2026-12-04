@@ -17,7 +17,7 @@ from executor.tools.bash import (
     bash,
     cancel,
 )
-from tests.helpers import BASH_LIMITS
+from tests.helpers import BASH_LIMITS, RENDEZVOUS_TIMEOUT_SECONDS
 
 # executor.tools/__init__.py does `from .bash import bash`, which shadows the
 # `bash` submodule attribute on the `executor.tools` package with the `bash`
@@ -27,7 +27,6 @@ bash_tool = importlib.import_module("executor.tools.bash")
 
 CHECKPOINTS = ".local-chat-checkpoints"
 ROOT = Path(__file__).resolve().parents[3]
-RENDEZVOUS_TIMEOUT_SECONDS = 5
 RUNNER_STARTUP_TIMEOUT_SECONDS = 10
 
 

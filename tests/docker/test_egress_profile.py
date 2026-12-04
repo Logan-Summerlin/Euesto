@@ -8,16 +8,14 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.docker.conftest import COMPOSE, ROOT, _available, _env, _run
+
 pytestmark = pytest.mark.docker
 
-ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ["docker", "compose", "--file", str(ROOT / "docker" / "compose.yaml")]
 EGRESS = [*COMPOSE, "--file", str(ROOT / "docker" / "compose.egress.yaml")]
 SETUP = [*EGRESS, "--file", str(ROOT / "docker" / "compose.setup.yaml")]
 # What the executor passes into each command's environment in this profile.
@@ -25,42 +23,6 @@ PROXY_ENV = {
     "HTTPS_PROXY": "http://172.31.250.2:3128",
     "HTTP_PROXY": "http://172.31.250.2:3128",
 }
-
-
-def _available() -> bool:
-    return bool(
-        shutil.which("docker")
-        and os.environ.get("LOCAL_CHAT_SECRETS_DIR")
-        and os.environ.get("LOCAL_CHAT_WORKSPACE")
-    )
-
-
-def _run(
-    arguments: list[str],
-    *,
-    check: bool = True,
-    timeout: int = 600,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        arguments,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=check,
-        env={
-            **os.environ,
-            "LOCAL_CHAT_WORKSPACE_ID": os.environ.get(
-                "LOCAL_CHAT_WORKSPACE_ID", "ci-workspace"
-            ),
-            # Same reason as tests/docker/test_runner_split.py: the fixture workspace is tiny,
-            # and the hosted runner's free space is well below the production 8 GB capacity.
-            "LOCAL_CHAT_EXECUTOR_PROFILE": "small",
-            "LOCAL_CHAT_WORK_CAPACITY_BYTES": "3000000000",
-            **(extra_env or {}),
-        },
-    )
 
 
 @pytest.mark.skipif(not _available(), reason="requires Docker and the container-tier fixtures")
@@ -203,7 +165,7 @@ def test_isolated_setup_installs_without_seeing_source_and_the_agent_stays_offli
             ],
             check=False,
             timeout=900,
-            extra_env={"LOCAL_CHAT_SETUP_COMMAND": command},
+            env=_env(LOCAL_CHAT_SETUP_COMMAND=command),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         _run([*SETUP, "--profile", "agent", "rm", "--stop", "--force", "egress-proxy"])

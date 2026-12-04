@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import importlib
 from pathlib import Path
 
@@ -9,8 +8,7 @@ import pytest
 from executor.app import ExecutorService
 from executor.config import ExecutorConfig
 from executor.tools import find, grep, ls
-from shared.tools import ToolRequest
-from tests.helpers import DEFAULT_LIMITS, executor_config
+from tests.helpers import DEFAULT_LIMITS, executor_service, run_tool
 
 # executor.tools re-exports the tool functions under their module names, so reach the
 # modules through importlib to patch their clocks.
@@ -30,11 +28,6 @@ class SteppingClock:
         return self.now
 
 
-def _service(tmp_path: Path, **limits: int) -> ExecutorService:
-    source = tmp_path / "source"
-    return ExecutorService(executor_config(source, **limits))
-
-
 def _tree(root: Path, count: int = 40) -> None:
     for index in range(count):
         directory = root / f"d{index:03d}"
@@ -43,16 +36,14 @@ def _tree(root: Path, count: int = 40) -> None:
 
 
 def _run(service: ExecutorService, tool: str, arguments: dict):
-    return asyncio.run(
-        service.execute(ToolRequest(f"{tool}-1", "run", tool, "plan", arguments))
-    )
+    return run_tool(service, tool, arguments, mode="plan")
 
 
 def test_grep_dispatch_honors_configured_search_seconds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _tree(tmp_path / "source")
-    service = _service(tmp_path, max_search_seconds=5)
+    service = executor_service(tmp_path, max_search_seconds=5)
     monkeypatch.setattr(grep_module, "time", SteppingClock())
 
     result = _run(service, "grep", {"query": "needle"})
@@ -118,7 +109,7 @@ def test_find_and_ls_dispatch_honor_configured_search_seconds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _tree(tmp_path / "source")
-    service = _service(tmp_path, max_search_seconds=5)
+    service = executor_service(tmp_path, max_search_seconds=5)
     monkeypatch.setattr(find_module, "time", SteppingClock())
     monkeypatch.setattr(ls_module, "time", SteppingClock())
 
@@ -167,7 +158,7 @@ def test_ls_dispatch_default_uses_configured_ls_results(tmp_path: Path) -> None:
     source.mkdir()
     for index in range(600):
         (source / f"f{index:03d}.txt").write_text("x", encoding="utf-8")
-    service = _service(tmp_path)
+    service = executor_service(tmp_path)
 
     result = _run(service, "ls", {"details": False})
 

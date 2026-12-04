@@ -9,9 +9,7 @@ from starlette.testclient import TestClient
 
 from executor.app import ExecutorService, create_app
 from executor.config import ExecutorConfig
-from tests.helpers import executor_config
-
-TOKEN = "t" * 43
+from tests.helpers import TOKEN, executor_config
 
 
 def _profile_config(tmp_path: Path, profile: str) -> ExecutorConfig:

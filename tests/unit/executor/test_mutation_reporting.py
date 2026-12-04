@@ -10,25 +10,12 @@ from executor.app import ExecutorService
 from executor.mutations import bounded_diff
 from shared.tools import ToolRequest
 from src.workspace_broker import WorkspaceBroker
-from tests.helpers import executor_config
+from tests.helpers import executor_config, executor_service, run_tool
 
 
 def test_edit_reports_actual_changed_lines(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "example.py").write_text("a\nb\nc\n", encoding="utf-8")
-    service = ExecutorService(executor_config(source))
-    result = asyncio.run(
-        service.execute(
-            ToolRequest(
-                "r1",
-                "run",
-                "edit",
-                "agent",
-                {"path": "example.py", "old_str": "b", "new_str": "B"},
-            )
-        )
-    )
+    service = executor_service(tmp_path, {"example.py": "a\nb\nc\n"})
+    result = run_tool(service, "edit", {"path": "example.py", "old_str": "b", "new_str": "B"})
     assert result.ok
     assert "Changed 1 line." in result.output
     assert result.data["diff"]["changed_lines"] == 1
@@ -48,21 +35,8 @@ def test_bounded_diff_labels_truncation(tmp_path: Path) -> None:
 
 
 def test_write_includes_human_readable_preview(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "example.py").write_text("print('old')\n", encoding="utf-8")
-    service = ExecutorService(executor_config(source))
-    result = asyncio.run(
-        service.execute(
-            ToolRequest(
-                "r1",
-                "run",
-                "write",
-                "agent",
-                {"path": "example.py", "content": "print('new')\n"},
-            )
-        )
-    )
+    service = executor_service(tmp_path, {"example.py": "print('old')\n"})
+    result = run_tool(service, "write", {"path": "example.py", "content": "print('new')\n"})
     assert result.ok
     assert "example.py" in result.output
     assert "Changed 1 line." in result.output
@@ -71,10 +45,7 @@ def test_write_includes_human_readable_preview(tmp_path: Path) -> None:
 
 
 def test_status_reports_staged_changes_and_publication_review(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "example.py").write_text("print('ok')\n", encoding="utf-8")
-    service = ExecutorService(executor_config(source))
+    service = executor_service(tmp_path, {"example.py": "print('ok')\n"})
     (service.config.work_root / "new.py").write_text("print('new')\n", encoding="utf-8")
     status = service.workspace_status()
     assert status["created"] == ["new.py"]

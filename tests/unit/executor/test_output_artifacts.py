@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import time
 from pathlib import Path
@@ -13,22 +12,12 @@ from executor.app import ExecutorService
 from executor.snapshot import MAX_AGENTS_MD_BYTES, agents_md, workspace_snapshot
 from executor.tools.read import DEFAULT_READ_BYTES, read
 from runner.process import OUTPUT_DIRECTORY, OutputLog, prune_logs
-from shared.tools import ToolRequest
-from tests.helpers import executor_config
-
-
-def run(service: ExecutorService, tool: str, arguments: dict, request_id: str = "req"):
-    return asyncio.run(
-        service.execute(ToolRequest(request_id, "run", tool, "agent", arguments))
-    )
+from tests.helpers import executor_service, run_tool
 
 
 @pytest.fixture
 def service(tmp_path: Path) -> ExecutorService:
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "a.txt").write_text("a\n", encoding="utf-8")
-    return ExecutorService(executor_config(source))
+    return executor_service(tmp_path, {"a.txt": "a\n"})
 
 
 # 1.5 full output artifacts
@@ -37,7 +26,7 @@ def service(tmp_path: Path) -> ExecutorService:
 @pytest.mark.posix
 def test_bash_keeps_the_full_interleaved_log_and_names_it(service: ExecutorService) -> None:
     command = "python3 -c \"import sys; [print(i) for i in range(50000)]; print('ERR', file=sys.stderr)\""
-    result = run(service, "bash", {"command": command}, "req-log")
+    result = run_tool(service, "bash", {"command": command}, request_id="req-log")
     assert result.ok
     assert result.data["log_path"] == f"{OUTPUT_DIRECTORY}/req-log.log"
     log = service.config.work_root / OUTPUT_DIRECTORY / "req-log.log"
@@ -50,28 +39,33 @@ def test_bash_keeps_the_full_interleaved_log_and_names_it(service: ExecutorServi
 def test_logs_are_hidden_from_tools_status_checkpoints_and_manifests(
     service: ExecutorService,
 ) -> None:
-    assert run(service, "bash", {"command": "echo hi"}, "req-hidden").ok
+    assert run_tool(service, "bash", {"command": "echo hi"}, request_id="req-hidden").ok
     for tool, arguments in (
         ("ls", {}),
         ("find", {"pattern": "*.log"}),
         ("grep", {"query": "hi"}),
     ):
-        result = run(service, tool, arguments)
+        result = run_tool(service, tool, arguments)
         assert OUTPUT_DIRECTORY not in result.output, tool
-    assert not run(service, "read", {"path": f"{OUTPUT_DIRECTORY}/req-hidden.log"}).ok
-    status = run(service, "status", {})
+    assert not run_tool(service, "read", {"path": f"{OUTPUT_DIRECTORY}/req-hidden.log"}).ok
+    status = run_tool(service, "status", {})
     assert status.data["total_known"] == 0
     assert service.manifest("run", "approval").operations == ()
     # A failing command rolls back its changes but keeps its log.
-    failed = run(service, "bash", {"command": "echo boom; exit 4"}, "req-failed")
+    failed = run_tool(
+        service, "bash", {"command": "echo boom; exit 4"}, request_id="req-failed"
+    )
     assert failed.data["rolled_back"]
     assert (service.config.work_root / OUTPUT_DIRECTORY / "req-failed.log").exists()
 
 
 @pytest.mark.posix
 def test_a_timeout_names_the_partial_log(service: ExecutorService) -> None:
-    result = run(
-        service, "bash", {"command": "echo started; sleep 5", "timeout_seconds": 1}, "req-slow"
+    result = run_tool(
+        service,
+        "bash",
+        {"command": "echo started; sleep 5", "timeout_seconds": 1},
+        request_id="req-slow",
     )
     assert not result.ok and result.error_code == "tool.timeout"
     assert (service.config.work_root / OUTPUT_DIRECTORY / "req-slow.log").read_text() == (
@@ -82,7 +76,7 @@ def test_a_timeout_names_the_partial_log(service: ExecutorService) -> None:
 @pytest.mark.posix
 def test_bash_result_leads_with_a_reduction(service: ExecutorService) -> None:
     command = "printf 'FAILED tests/test_a.py::test_x - assert 1 == 2\\n1 failed, 3 passed in 0.10s\\n'; exit 1"
-    result = run(service, "bash", {"command": command})
+    result = run_tool(service, "bash", {"command": command})
     assert result.data["reduction"].splitlines()[0] == "pytest: 1 failed, 3 passed"
 
 
@@ -205,6 +199,6 @@ def test_agents_md_is_bounded_and_never_followed_through_a_link(tmp_path: Path) 
 
 @pytest.mark.posix
 def test_a_silent_command_still_names_its_empty_log(service: ExecutorService) -> None:
-    result = run(service, "bash", {"command": "exit 3"}, "req-silent")
+    result = run_tool(service, "bash", {"command": "exit 3"}, request_id="req-silent")
     assert result.data["log_path"] == f"{OUTPUT_DIRECTORY}/req-silent.log"
     assert result.data["log_bytes"] == 0

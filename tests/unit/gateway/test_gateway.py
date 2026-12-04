@@ -16,12 +16,7 @@ from server.openrouter.client import ProviderEvent, build_payload
 from server.service import GatewayService, GatewayServiceError
 from shared.permissions import PermissionDecision, PermissionRule
 from shared.requests import AgentRunRequest, ChatRequest
-
-TOKEN = "t" * 43
-# Every rendezvous below is bounded: pytest-timeout's thread method cannot interrupt a task
-# parked on an event nobody sets, so an unbounded wait would wedge the tier instead of failing
-# the test that stopped signalling (docs/TESTING.md, "Async test policy").
-RENDEZVOUS_TIMEOUT_SECONDS = 5
+from tests.helpers import RENDEZVOUS_TIMEOUT_SECONDS, TOKEN
 
 
 class FakeProvider:

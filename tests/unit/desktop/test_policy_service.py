@@ -17,35 +17,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-try:
-    from PySide6.QtCore import QObject
-except ImportError as exc:  # pragma: no cover - Qt unavailable
-    pytest.skip(f"Qt unavailable: {exc}", allow_module_level=True)
+pytest.importorskip("PySide6.QtCore", reason="Qt unavailable")
 
 from shared.policy import WorkspacePolicy
 from src.desktop.policy import POLICY_DIGEST_KEY, SETUP_DIGEST_KEY, PolicyService
 from src.desktop.preferences import SettingsService
 from src.runtime.images import RuntimeSettings
 from src.storage import Storage
+from tests.unit.desktop.desktop_fakes import FakeHost
 
 REGISTRIES_POLICY = 'version = 1\n[network]\nmode = "registries"\n'
 
 
-class Recorder:
-    def __init__(self) -> None:
-        self.calls: list[tuple[Any, ...]] = []
+class PolicyHost(FakeHost):
+    """The shared fake host with the runtime, manager and settings the policy service drives."""
 
-    def emit(self, *args: Any) -> None:
-        self.calls.append(args)
-
-
-class FakeHost(QObject):
     def __init__(self, workspace: Path) -> None:
         super().__init__()
-        self.policyChanged = Recorder()
-        self.errorRequested = Recorder()
-        self.confirmations: dict[str, tuple[str, str, Any]] = {}
-        self.statuses: list[str] = []
         self.restarts: list[str] = []
         self.synced: list[dict[str, Any]] = []
         self.setups: list[Any] = []
@@ -67,17 +55,6 @@ class FakeHost(QObject):
         self.settings = SimpleNamespace(
             sync_workspace_config=lambda _identity, config: self.synced.append(dict(config))
         )
-        self.generation = SimpleNamespace(running=False)
-        self.staging = SimpleNamespace(busy=False)
-
-    def confirm(self, token, title, body, on_accept, _on_decline=None) -> None:
-        self.confirmations[token] = (title, body, on_accept)
-
-    def accept(self, token: str) -> None:
-        self.confirmations.pop(token)[2]()
-
-    def set_status(self, text: str) -> None:
-        self.statuses.append(text)
 
 
 @pytest.fixture
@@ -85,7 +62,7 @@ def setup(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     storage = Storage(tmp_path / "chat.sqlite3")
-    host = FakeHost(workspace)
+    host = PolicyHost(workspace)
     # The real configuration update, saving through this storage and syncing to the fake.
     host.settings.host, host.settings.storage = host, storage
     host.settings.update_workspace_config = partial(
@@ -117,7 +94,7 @@ def test_a_policy_takes_effect_only_after_confirmation(setup) -> None:
     assert service.effective() == WorkspacePolicy() and not service.allows_registries()
 
     service.request_confirm()
-    title, body, _accept = host.confirmations[_only_token(host)]
+    title, body, _accept, _decline = host.confirmations[_only_token(host)]
     assert title == "Apply workspace policy?" and "registry access" in body
     host.accept(_only_token(host))
     assert service.status == "confirmed" and service.allows_registries()
@@ -139,7 +116,7 @@ def test_a_changed_policy_needs_review_and_the_confirmed_one_stays_in_effect(set
     service.refresh()
     assert service.status == "changed" and service.allows_registries()
     service.request_confirm()
-    title, _body, _accept = host.confirmations[_only_token(host)]
+    title, _body, _accept, _decline = host.confirmations[_only_token(host)]
     assert title == "Policy changed, review"
     host.accept(_only_token(host))
     # The session loses registry access as soon as the policy stops allowing it.
@@ -189,7 +166,7 @@ def test_a_policy_only_in_staging_or_a_removed_policy_has_no_effect(setup, tmp_p
     # Removal is a change too: the confirmed policy stays until the user confirms it.
     assert service.status == "removed" and service.allows_registries()
     service.request_confirm()
-    title, _body, _accept = host.confirmations[_only_token(host)]
+    title, _body, _accept, _decline = host.confirmations[_only_token(host)]
     assert title == "Remove the workspace policy?"
     host.accept(_only_token(host))
     assert service.status == "absent" and not service.allows_registries()
@@ -221,7 +198,7 @@ def test_setup_is_offered_once_per_lockfile_state_and_again_after_a_change(setup
     service.refresh()
     service.offer_setup()
     token = _only_token(host)
-    title, body, _accept = host.confirmations[token]
+    title, body, _accept, _decline = host.confirmations[token]
     assert title == "Run dependency setup with registry access?"
     assert "npm ci" in body and "Isolated" in body
     host.confirmations.clear()  # declined

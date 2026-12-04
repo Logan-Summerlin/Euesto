@@ -17,9 +17,7 @@ from server.service import GatewayService
 from shared.permissions import PermissionDecision, new_permission_rule
 from shared.policy import parse_policy
 from shared.tools import PublicationReceipt, ToolRequest
-from tests.helpers import executor_config
-
-TOKEN = "t" * 43
+from tests.helpers import TOKEN, executor_config
 
 
 class LocalExecutor:
