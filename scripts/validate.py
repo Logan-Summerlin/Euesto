@@ -63,20 +63,23 @@ TIER_TIMEOUTS = {
     "docker": 2700,
 }
 # Each tier's commands inherit that tier's deadline; `ruff-format` shares `ruff`'s entry.
-COMMAND_TIMEOUTS = {
-    "collect": TIER_TIMEOUTS["collect"],
-    "fast": TIER_TIMEOUTS["fast"],
-    "slow": TIER_TIMEOUTS["slow"],
-    "docker": TIER_TIMEOUTS["docker"],
-    "ruff": TIER_TIMEOUTS["ruff"],
-    "ruff-format": TIER_TIMEOUTS["ruff"],
-    "compile": TIER_TIMEOUTS["compile"],
-    "qml": TIER_TIMEOUTS["qml"],
-    "qml-smoke": TIER_TIMEOUTS["qml-smoke"],
-}
+COMMAND_TIMEOUTS = {**TIER_TIMEOUTS, "ruff-format": TIER_TIMEOUTS["ruff"]}
 DEFAULT_COMMAND_TIMEOUT_SECONDS = TIER_TIMEOUTS["compile"]
-# The tiers `all` expands to, in the order `commands("all")` runs them.
-ALL_TIERS = ("collect", "fast", "slow", "ruff", "compile", "qml", "qml-smoke", "docker")
+# The tiers `all` runs, in order, and whose tools `preflight --require all` checks. Collection
+# is a diagnostic step the workflows run first, not a check, so `all` leaves it out.
+ALL_TIERS = ("fast", "slow", "ruff", "compile", "qml", "qml-smoke", "docker")
+# The trees the compile tier byte-compiles: every Python tree in the repository.
+COMPILE_TREES = (
+    "app.py",
+    "src",
+    "server",
+    "shared",
+    "executor",
+    "runner",
+    "egress",
+    "tests",
+    "scripts",
+)
 # Tools a tier cannot run without. `preflight --require <tier>` fails when one is unavailable;
 # without `--require` preflight only reports, so a developer without Docker can still see the
 # rest of the environment.
@@ -418,59 +421,28 @@ def preflight(
 
 
 def commands(tier: str) -> list[tuple[str, list[str]]]:
+    if tier == "all":
+        return [command for name in ALL_TIERS for command in commands(name)]
     pytest = [sys.executable, "-m", "pytest"]
-    if tier == "collect":
+    ruff = [sys.executable, "-m", "ruff"]
+    table = {
         # Collection imports every test module, so an import-time hang is named in seconds
         # instead of at the end of a tier (the collector also prints progress as it goes).
-        return [("collect", pytest + ["--collect-only", "-q"])]
-    if tier == "fast":
-        return [("fast", pytest + ["-m", "not slow and not docker"])]
-    if tier == "slow":
-        return [("slow", pytest + ["-m", "slow and not docker"])]
-    if tier == "docker":
-        return [("docker", pytest + ["-m", "docker"])]
-    if tier == "qml":
-        return [("qml", ["pyside6-qmllint", *QML_FILES])]
-    if tier == "qml-smoke":
-        return [("qml-smoke", [sys.executable, "scripts/qml_smoke.py"])]
-    if tier == "ruff":
-        ruff = [sys.executable, "-m", "ruff"]
-        return [
+        "collect": [("collect", [*pytest, "--collect-only", "-q"])],
+        "fast": [("fast", [*pytest, "-m", "not slow and not docker"])],
+        "slow": [("slow", [*pytest, "-m", "slow and not docker"])],
+        "docker": [("docker", [*pytest, "-m", "docker"])],
+        "qml": [("qml", ["pyside6-qmllint", *QML_FILES])],
+        "qml-smoke": [("qml-smoke", [sys.executable, "scripts/qml_smoke.py"])],
+        "ruff": [
             ("ruff", [*ruff, "check", "."]),
             ("ruff-format", [*ruff, "format", "--check", "."]),
-        ]
-    if tier == "compile":
-        return [
-            (
-                "compile",
-                [
-                    sys.executable,
-                    "-m",
-                    "compileall",
-                    "-q",
-                    "app.py",
-                    "src",
-                    "server",
-                    "shared",
-                    "executor",
-                    "runner",
-                    "egress",
-                    "tests",
-                    "scripts",
-                ],
-            )
-        ]
-    if tier == "all":
-        return [
-            *commands("fast"),
-            *commands("slow"),
-            *commands("ruff"),
-            *commands("compile"),
-            *commands("qml"),
-            *commands("qml-smoke"),
-            *commands("docker"),
-        ]
-    raise ValueError(f"unknown validation tier: {tier}")
+        ],
+        "compile": [("compile", [sys.executable, "-m", "compileall", "-q", *COMPILE_TREES])],
+    }
+    if tier not in table:
+        raise ValueError(f"unknown validation tier: {tier}")
+    return table[tier]
 
 
 class _Progress:
@@ -660,18 +632,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "tier",
-        choices=(
-            "preflight",
-            "collect",
-            "fast",
-            "slow",
-            "docker",
-            "qml",
-            "qml-smoke",
-            "ruff",
-            "compile",
-            "all",
-        ),
+        choices=(*TIER_TIMEOUTS, "all"),
     )
     parser.add_argument("--json", metavar="PATH")
     parser.add_argument("--allow-unavailable", action="store_true")
