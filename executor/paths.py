@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 from shared import policy
@@ -223,3 +224,42 @@ def assert_unique_paths(paths: list[str]) -> None:
         if key in aliases:
             raise UnsafePath("Case or Unicode path collision")
         aliases.add(key)
+
+
+# Open a source file for reading without following a final link (``O_NOFOLLOW`` and binary
+# mode where the platform has them).
+SOURCE_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def iter_source_files(source: Path) -> Iterator[tuple[str, Path, os.stat_result]]:
+    """Walk the publishable part of ``source`` in sorted order, parents before children.
+
+    Yields ``(relative, path, lstat)`` for each directory and regular file. Secret and
+    staging-excluded paths are skipped; a link anywhere, a non-regular file, or a hard-linked
+    file raises :class:`UnsafePath`.
+    """
+    for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
+        current_path = Path(current)
+        retained: list[str] = []
+        for dirname in sorted(dirnames):
+            path = current_path / dirname
+            relative = path.relative_to(source).as_posix()
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                raise UnsafePath(f"Source link is forbidden: {relative}")
+            if is_secret_path(relative) or is_staging_excluded(relative):
+                continue
+            retained.append(dirname)
+            yield relative, path, info
+        dirnames[:] = retained
+        for filename in sorted(filenames):
+            path = current_path / filename
+            relative = path.relative_to(source).as_posix()
+            if is_secret_path(relative) or is_staging_excluded(relative):
+                continue
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                raise UnsafePath(f"Source link is forbidden: {relative}")
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise UnsafePath(f"Unsupported source file: {relative}")
+            yield relative, path, info

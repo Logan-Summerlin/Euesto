@@ -17,11 +17,10 @@ from shared.tools import PUBLISH_BATCH_MAX_BYTES, PUBLISH_BATCH_MAX_OPERATIONS, 
 from .config import ExecutorConfig
 from .errors import LIMIT_EXCEEDED, ExecutorToolError
 from .paths import (
-    UnsafePath,
+    SOURCE_READ_FLAGS,
     assert_unique_paths,
     is_hidden_part,
-    is_secret_path,
-    is_staging_excluded,
+    iter_source_files,
 )
 
 HASH_CHUNK_BYTES = 128 * 1024
@@ -153,8 +152,10 @@ def _trusted(entry: tuple[_Signature, str, int] | None, signature: _Signature) -
 
 def _copy_source_file(source: Path, destination: Path) -> str:
     """Copy a source file without following a link; return the digest of the bytes written."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(source, flags), "rb") as reader, destination.open("wb") as writer:
+    with (
+        os.fdopen(os.open(source, SOURCE_READ_FLAGS), "rb") as reader,
+        destination.open("wb") as writer,
+    ):
         return copy_with_sha256(reader, writer)
 
 
@@ -174,52 +175,31 @@ def seed_staging(config: ExecutorConfig) -> Snapshot:
     files = 0
     relative_paths: list[str] = []
     cache: _HashCache = {}
-    for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
-        current_path = Path(current)
-        retained_dirs: list[str] = []
-        for dirname in sorted(dirnames):
-            path = current_path / dirname
-            relative = path.relative_to(source).as_posix()
-            mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode):
-                raise UnsafePath(f"Source link is forbidden: {relative}")
-            if is_secret_path(relative) or is_staging_excluded(relative):
-                continue
-            retained_dirs.append(dirname)
-            relative_paths.append(relative)
+    for relative, path, info in iter_source_files(source):
+        relative_paths.append(relative)
+        if stat.S_ISDIR(info.st_mode):
             (work / relative).mkdir(parents=True, exist_ok=True)
-        dirnames[:] = retained_dirs
-        for filename in sorted(filenames):
-            path = current_path / filename
-            relative = path.relative_to(source).as_posix()
-            if is_secret_path(relative) or is_staging_excluded(relative):
-                continue
-            relative_paths.append(relative)
-            mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode):
-                raise UnsafePath(f"Source link is forbidden: {relative}")
-            if not stat.S_ISREG(mode) or path.stat().st_nlink > 1:
-                raise UnsafePath(f"Unsupported source file: {relative}")
-            info = path.stat()
-            size = info.st_size
-            total += size
-            files += 1
-            if files > config.max_staged_files or total > config.max_staging_bytes:
-                raise RuntimeError(
-                    "Workspace exceeds executor staging limits: "
-                    f"{files} files/{total} bytes; limits are "
-                    f"{config.max_staged_files} files/{config.max_staging_bytes} bytes."
-                )
-            destination = work / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            observed = time.time_ns()
-            digest = _copy_source_file(path, destination)
-            os.chmod(destination, stat.S_IMODE(mode))
-            hashes[relative] = digest
-            sizes[relative] = size
-            modes[relative] = stat.S_IMODE(mode)
-            signatures[relative] = (info.st_size, info.st_mtime_ns)
-            cache[relative] = (_signature(destination.lstat()), digest, observed)
+            continue
+        size = info.st_size
+        total += size
+        files += 1
+        if files > config.max_staged_files or total > config.max_staging_bytes:
+            raise RuntimeError(
+                "Workspace exceeds executor staging limits: "
+                f"{files} files/{total} bytes; limits are "
+                f"{config.max_staged_files} files/{config.max_staging_bytes} bytes."
+            )
+        destination = work / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        observed = time.time_ns()
+        digest = _copy_source_file(path, destination)
+        mode = stat.S_IMODE(info.st_mode)
+        os.chmod(destination, mode)
+        hashes[relative] = digest
+        sizes[relative] = size
+        modes[relative] = mode
+        signatures[relative] = (info.st_size, info.st_mtime_ns)
+        cache[relative] = (_signature(destination.lstat()), digest, observed)
     assert_unique_paths(relative_paths)
     snapshot = Snapshot(str(uuid.uuid4()), hashes, total, sizes, modes, signatures)
     _store_hash_cache(work, cache)

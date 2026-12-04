@@ -15,7 +15,7 @@ import stat
 import tomllib
 from pathlib import Path
 
-from .paths import is_tool_excluded
+from .paths import SOURCE_READ_FLAGS, is_tool_excluded
 
 MAX_SCAN_ENTRIES = 50_000
 MAX_LAYOUT_ENTRIES = 120
@@ -179,7 +179,7 @@ def agents_md(source_root: Path) -> tuple[str, bool]:
     """The published ``AGENTS.md``, bounded; never followed through a link."""
     path = source_root / "AGENTS.md"
     try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        descriptor = os.open(path, SOURCE_READ_FLAGS)
     except OSError:
         return "", False
     with os.fdopen(descriptor, "rb") as handle:

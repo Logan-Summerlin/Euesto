@@ -25,9 +25,9 @@ from pathlib import Path
 from .config import ExecutorConfig
 from .errors import INVALID_ARGUMENTS, ExecutorToolError
 from .paths import (
+    SOURCE_READ_FLAGS,
     UnsafePath,
-    is_secret_path,
-    is_staging_excluded,
+    iter_source_files,
     normalize_relative,
     safe_path,
 )
@@ -70,41 +70,21 @@ def host_files(config: ExecutorConfig, previous: Snapshot) -> dict[str, HostFile
     source = config.source_root.resolve(strict=True)
     result: dict[str, HostFile] = {}
     total = 0
-    for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
-        current_path = Path(current)
-        retained: list[str] = []
-        for dirname in sorted(dirnames):
-            path = current_path / dirname
-            relative = path.relative_to(source).as_posix()
-            if stat.S_ISLNK(path.lstat().st_mode):
-                raise UnsafePath(f"Source link is forbidden: {relative}")
-            if not (is_secret_path(relative) or is_staging_excluded(relative)):
-                retained.append(dirname)
-        dirnames[:] = retained
-        for filename in sorted(filenames):
-            path = current_path / filename
-            relative = path.relative_to(source).as_posix()
-            if is_secret_path(relative) or is_staging_excluded(relative):
-                continue
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode):
-                raise UnsafePath(f"Source link is forbidden: {relative}")
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
-                raise UnsafePath(f"Unsupported source file: {relative}")
-            signature = (info.st_size, info.st_mtime_ns)
-            if (
-                previous.source_signatures.get(relative) == signature
-                and relative in previous.hashes
-            ):
-                digest = previous.hashes[relative]
-            else:
-                digest = sha256_file(path)
-            total += info.st_size
-            if len(result) >= config.max_staged_files or total > config.max_staging_bytes:
-                raise RuntimeError("Workspace exceeds executor staging limits during rebase.")
-            result[relative] = HostFile(
-                digest, info.st_size, stat.S_IMODE(info.st_mode), signature
-            )
+    for relative, path, info in iter_source_files(source):
+        if stat.S_ISDIR(info.st_mode):
+            continue
+        signature = (info.st_size, info.st_mtime_ns)
+        if (
+            previous.source_signatures.get(relative) == signature
+            and relative in previous.hashes
+        ):
+            digest = previous.hashes[relative]
+        else:
+            digest = sha256_file(path)
+        total += info.st_size
+        if len(result) >= config.max_staged_files or total > config.max_staging_bytes:
+            raise RuntimeError("Workspace exceeds executor staging limits during rebase.")
+        result[relative] = HostFile(digest, info.st_size, stat.S_IMODE(info.st_mode), signature)
     return result
 
 
@@ -221,9 +201,8 @@ def _install(config: ExecutorConfig, path: str, host: HostFile | None) -> None:
     descriptor, name = tempfile.mkstemp(prefix=".local-chat-rebase-", dir=target.parent)
     temporary = Path(name)
     try:
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         with (
-            os.fdopen(os.open(source, flags), "rb") as reader,
+            os.fdopen(os.open(source, SOURCE_READ_FLAGS), "rb") as reader,
             os.fdopen(descriptor, "wb") as writer,
         ):
             digest = copy_with_sha256(reader, writer)
