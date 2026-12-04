@@ -38,7 +38,7 @@ from src.desktop import staging_publication as staging_module
 from src.desktop.runtime import HealthResult, HealthState
 from src.gateway_client import GatewayConnection, GatewayError
 from src.storage import Storage
-from src.workers import AgentWorker, staging_worker
+from src.workers import AgentWorker, staging_worker, track
 from src.workspace_broker import workspace_id
 
 
@@ -1318,3 +1318,25 @@ def test_a_failed_run_keeps_its_streamed_text(host, storage, tmp_path: Path) -> 
     ]
     assert (message.content, message.finish_reason) == ("partial answer", "error")
     assert host.errorRequested.calls[-1] == ("Gateway request failed", "boom")
+
+
+class TrackedWorker:
+    def __init__(self) -> None:
+        self.finished = Hook()
+        self.deleted = False
+
+    def deleteLater(self) -> None:
+        self.deleted = True
+
+
+def test_a_replaced_worker_never_releases_its_successor() -> None:
+    owner = SimpleNamespace(worker=None)
+    finished: list[str] = []
+    first, second = TrackedWorker(), TrackedWorker()
+    track(owner, "worker", first, after=lambda: finished.append("first"))
+    track(owner, "worker", second)
+    first.finished.emit()
+    assert owner.worker is second and first.deleted and not second.deleted
+    assert finished == ["first"]
+    second.finished.emit()
+    assert owner.worker is None and second.deleted
