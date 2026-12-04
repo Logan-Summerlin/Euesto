@@ -13,6 +13,7 @@ from src.gateway_client import (
     _iter_sse,
     _map_event,
 )
+from tests.helpers import TOKEN
 
 
 def _gateway(monkeypatch, handler) -> tuple[GatewayClient, list[tuple[str, str]]]:
@@ -23,7 +24,7 @@ def _gateway(monkeypatch, handler) -> tuple[GatewayClient, list[tuple[str, str]]
         calls.append((request.method, request.url.path))
         return handler(request)
 
-    gateway = GatewayClient(GatewayConnection(token="t" * 43))
+    gateway = GatewayClient(GatewayConnection(token=TOKEN))
     monkeypatch.setattr(
         gateway,
         "_client",
@@ -45,8 +46,8 @@ class _UnreadBody(httpx.SyncByteStream):
 
 
 def test_gateway_connection_accepts_only_numeric_loopback() -> None:
-    assert GatewayConnection("http://127.0.0.1:8765", "t" * 43).base_url.endswith("8765")
-    assert GatewayConnection("http://[::1]:8765", "t" * 43).base_url.endswith("8765")
+    assert GatewayConnection("http://127.0.0.1:8765", TOKEN).base_url.endswith("8765")
+    assert GatewayConnection("http://[::1]:8765", TOKEN).base_url.endswith("8765")
     for url in (
         "http://localhost:8765",
         "http://192.168.1.2:8765",
@@ -55,7 +56,7 @@ def test_gateway_connection_accepts_only_numeric_loopback() -> None:
         "http://127.0.0.1:8765/path",
     ):
         with pytest.raises(ValueError):
-            GatewayConnection(url, "t" * 43)
+            GatewayConnection(url, TOKEN)
 
 
 def test_desktop_sse_parser_handles_comments_and_multiline_data() -> None:

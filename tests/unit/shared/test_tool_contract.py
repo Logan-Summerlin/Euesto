@@ -22,7 +22,7 @@ from shared.tools import (
     ToolRequest,
     mode_tools,
 )
-from tests.helpers import executor_config
+from tests.helpers import TOKEN, executor_config
 
 CANONICAL_TOOLS = (
     "read",
@@ -147,7 +147,7 @@ def test_gateway_status_advertises_the_canonical_local_tools(tmp_path: Path) -> 
     socket.touch()
     service = GatewayService(
         GatewayConfig(
-            "t" * 43,
+            TOKEN,
             tmp_path / "gateway.sqlite3",
             executor_socket=socket,
             executor_token="e" * 43,

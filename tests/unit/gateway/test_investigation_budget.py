@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from server.agent import budgets as budgets_module
 from server.agent import investigation as investigation_module
 from server.agent import turns as turns_module
@@ -24,12 +26,34 @@ from server.openrouter.agent import AgentTurn
 from shared.requests import AgentRunRequest
 from shared.tools import ToolResult
 
+ALLOWED = {"read", "grep", "find", "ls", "status"}
+LISTINGS = {
+    "find": ("file\t120\tsrc/app.py", {"count": 1}),
+    "ls": ("directory\t-\tsrc", {"count": 1}),
+    "status": ("M  docs/README.md", {"changes": [{"path": "docs/README.md"}]}),
+}
+
 
 class FakeExecutor:
+    """Reads succeed with a short text; listings answer from ``LISTINGS``."""
+
+    def __init__(self) -> None:
+        self.executed: list[str] = []
+
     async def execute(self, request):
+        self.executed.append(request.tool)
+        if request.tool in LISTINGS:
+            output, data = LISTINGS[request.tool]
+            return ToolResult(request.request_id, True, output=output, data=data)
         return ToolResult(
             request.request_id, True, output=f"read {request.arguments.get('path', '')}"
         )
+
+    async def status(self):
+        return {
+            "workspace_id": "workspace",
+            "environment": {"workspace_root": "/work", "limits": {}},
+        }
 
 
 class FakeApprovals:
@@ -47,494 +71,29 @@ def make_request() -> AgentRunRequest:
     )
 
 
-async def record_event(*args):
-    return None
+def recording_runtime(executor=None) -> tuple[AgentRuntime, list[tuple[str, dict]]]:
+    events: list[tuple[str, dict]] = []
 
-
-def make_runtime() -> AgentRuntime:
-    runtime = AgentRuntime(
-        FakeExecutor(),
-        FakeApprovals(),
-        record_event,
-    )
-    runtime._state_of("run-1").api_key = "api-key"
-    return runtime
-
-
-def test_investigator_prompt_explains_plan_harness_and_budget(monkeypatch):
-    captured = {}
-
-    async def fake_agent_turn(*args, **kwargs):
-        captured["messages"] = args[1]
-        captured["allowed_tools"] = kwargs["allowed_tools"]
-        return AgentTurn(
-            content="The answer is supported by the inspected files.",
-            tool_calls=(),
-            message={
-                "role": "assistant",
-                "content": "The answer is supported by the inspected files.",
-            },
-            usage={"total_tokens": 8},
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = make_runtime()
-    messages = []
-    parent_budget = RunBudget(100, 600, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "find the relevant implementation"},
-            messages,
-            parent_budget,
-        )
-    )
-
-    system = captured["messages"][0]["content"]
-    assert "bounded plan-mode harness" in system
-    assert "read, grep, find, ls, and status" in system
-    assert "36 tool calls" in system
-    assert "36 iterations" in system
-    assert "stop researching once you have enough evidence" in system
-    assert "final available tool call" in system
-    assert captured["allowed_tools"] == {"read", "grep", "find", "ls", "status"}
-
-
-def test_investigator_reserves_final_budget_for_synthesis(monkeypatch):
-    monkeypatch.setattr(investigation_module, "INVESTIGATION_MAX_ITERATIONS", 2)
-    monkeypatch.setattr(investigation_module, "INVESTIGATION_MAX_TOOL_CALLS", 2)
-    calls = []
-
-    async def fake_agent_turn(*args, **kwargs):
-        calls.append(
-            {
-                "messages": args[1],
-                "allowed_tools": kwargs["allowed_tools"],
-                "offered_tools": kwargs["offered_tools"],
-            }
-        )
-        if len(calls) == 1:
-            return AgentTurn(
-                content="",
-                tool_calls=(
-                    {
-                        "id": "read-1",
-                        "function": {"name": "read", "arguments": '{"path":"README.md"}'},
-                    },
-                ),
-                message={"role": "assistant", "content": ""},
-                usage={"total_tokens": 8},
-            )
-        return AgentTurn(
-            content="README documents the behavior.",
-            tool_calls=(),
-            message={"role": "assistant", "content": "README documents the behavior."},
-            usage={"total_tokens": 8},
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = make_runtime()
-    messages = []
-    parent_budget = RunBudget(100, 600, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "find the relevant implementation"},
-            messages,
-            parent_budget,
-        )
-    )
-
-    assert len(calls) == 2
-    assert calls[0]["allowed_tools"] == {"read", "grep", "find", "ls", "status"}
-    assert calls[0]["offered_tools"] == calls[1]["offered_tools"]
-    assert calls[1]["allowed_tools"] == set()
-    assert any(
-        message["role"] == "user" and "Stop repository exploration now" in message["content"]
-        for message in calls[1]["messages"]
-    )
-    assert messages[-1]["role"] == "tool"
-    result = json.loads(messages[-1]["content"])
-    assert result["summary"] == "README documents the behavior."
-    assert result["truncated"] is True
-
-
-def test_investigation_rejects_hallucinated_tool_and_recovers(monkeypatch):
-    calls = []
-
-    async def fake_agent_turn(*args, **kwargs):
-        calls.append(args[1])
-        if len(calls) == 1:
-            return AgentTurn(
-                content="",
-                tool_calls=(
-                    {
-                        "id": "glob-1",
-                        "function": {"name": "glob", "arguments": '{"pattern":"*.py"}'},
-                    },
-                ),
-                message={"role": "assistant", "content": ""},
-                usage={"total_tokens": 8},
-            )
-        if len(calls) == 2:
-            return AgentTurn(
-                content="",
-                tool_calls=(
-                    {
-                        "id": "read-1",
-                        "function": {"name": "read", "arguments": '{"path":"README.md"}'},
-                    },
-                ),
-                message={"role": "assistant", "content": ""},
-                usage={"total_tokens": 8},
-            )
-        return AgentTurn(
-            content="Recovered after the invalid tool call.",
-            tool_calls=(),
-            message={"role": "assistant", "content": "Recovered after the invalid tool call."},
-            usage={"total_tokens": 8},
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = make_runtime()
-    executed = []
-
-    async def fake_execute(tool):
-        executed.append(tool.tool)
-        return ToolResult(tool.request_id, True, output="README contents")
-
-    runtime.executor.execute = fake_execute
-    events = []
-
-    async def append_event(*args):
-        events.append(args[1:])
-
-    runtime.append = append_event
-    messages = []
-    parent_budget = RunBudget(100, 600, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "find the relevant implementation"},
-            messages,
-            parent_budget,
-        )
-    )
-
-    assert executed == ["read"]
-    assert len(calls) == 3
-    assert any(
-        "investigation.tool_not_permitted" in message["content"]
-        for message in calls[1]
-        if message.get("role") == "tool"
-    )
-    event_types = [event[0] for event in events]
-    assert event_types.count("subagent.tool_call") == 2
-    assert event_types.count("subagent.tool_result") == 2
-    assert not any(event_type == "subagent.failed" for event_type in event_types)
-    result = json.loads(messages[-1]["content"])
-    assert result["summary"] == "Recovered after the invalid tool call."
-
-
-def test_investigation_rejects_malformed_and_non_object_json_arguments(monkeypatch):
-    calls = []
-
-    async def fake_agent_turn(*args, **kwargs):
-        calls.append(args[1])
-        if len(calls) == 1:
-            return AgentTurn(
-                content="",
-                tool_calls=(
-                    {
-                        "id": "read-bad-1",
-                        "function": {"name": "read", "arguments": "{not-json"},
-                    },
-                ),
-                message={"role": "assistant", "content": ""},
-                usage={"total_tokens": 8},
-            )
-        if len(calls) == 2:
-            return AgentTurn(
-                content="",
-                tool_calls=(
-                    {
-                        "id": "read-bad-2",
-                        "function": {"name": "read", "arguments": '["README.md"]'},
-                    },
-                ),
-                message={"role": "assistant", "content": ""},
-                usage={"total_tokens": 8},
-            )
-        return AgentTurn(
-            content="Recovered after invalid arguments.",
-            tool_calls=(),
-            message={"role": "assistant", "content": "Recovered after invalid arguments."},
-            usage={"total_tokens": 8},
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = make_runtime()
-    executed = []
-
-    async def fake_execute(tool):
-        executed.append(tool.tool)
-        return ToolResult(tool.request_id, True, output="unexpected execution")
-
-    runtime.executor.execute = fake_execute
-    events = []
-
-    async def append_event(*args):
-        events.append(args[1:])
-
-    runtime.append = append_event
-    messages = []
-    parent_budget = RunBudget(100, 600, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "find the relevant implementation"},
-            messages,
-            parent_budget,
-        )
-    )
-
-    assert executed == []
-    assert len(calls) == 3
-    assert any(
-        "investigation.invalid_tool_arguments" in message["content"]
-        for message in calls[1]
-        if message.get("role") == "tool"
-    )
-    assert any(
-        "investigation.invalid_tool_arguments" in message["content"]
-        for message in calls[2]
-        if message.get("role") == "tool"
-    )
-    event_types = [event[0] for event in events]
-    assert event_types.count("subagent.tool_call") == 2
-    assert event_types.count("subagent.tool_result") == 2
-    assert not any(event_type == "subagent.failed" for event_type in event_types)
-    result = json.loads(messages[-1]["content"])
-    assert result["summary"] == "Recovered after invalid arguments."
-
-
-def test_investigation_budget_exhaustion_returns_partial_success(monkeypatch):
-    async def fake_agent_turn(*args, **kwargs):
-        return AgentTurn(
-            content="",
-            tool_calls=(
-                {
-                    "id": "read-1",
-                    "function": {"name": "read", "arguments": '{"path":"README.md"}'},
-                },
-            ),
-            message={"role": "assistant", "content": ""},
-            usage={"total_tokens": 8},
-        )
-
-    def fail_investigation_tool_call(self):
-        if self.profile_name == "investigation":
-            raise BudgetExceededError("tool-call", 37, 36, "tool calls")
-        self.tool_calls += 1
-        self.check()
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    monkeypatch.setattr(
-        investigation_module.RunBudget, "consume_tool_call", fail_investigation_tool_call
-    )
-    runtime = make_runtime()
-    messages = []
-    parent_budget = RunBudget(100, 600, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "find the relevant implementation"},
-            messages,
-            parent_budget,
-        )
-    )
-
-    result = json.loads(messages[-1]["content"])
-    assert result["truncated"] is True
-    assert result["budget_exhausted"] is True
-    assert "partial repository analysis" in result["error"]
-    # The digest names the limit that actually stopped exploration, not a generic budget.
-    assert result["stop_cause"] == "tool_calls"
-    assert "tool-call limit" in result["summary"]
-    assert "Next step:" in result["summary"]
-
-
-def test_parent_and_investigation_budgets_are_tripled():
-    assert (STANDARD_CODING_PROFILE.max_iterations, STANDARD_CODING_PROFILE.max_tool_calls) == (
-        600,
-        900,
-    )
-    assert (EXTENDED_CODING_PROFILE.max_iterations, EXTENDED_CODING_PROFILE.max_tool_calls) == (
-        1_200,
-        1_800,
-    )
-    assert (LARGE_CODING_PROFILE.max_iterations, LARGE_CODING_PROFILE.max_tool_calls) == (
-        1_800,
-        2_700,
-    )
-    assert (
-        investigation_module.INVESTIGATION_MAX_ITERATIONS,
-        investigation_module.INVESTIGATION_MAX_TOOL_CALLS,
-    ) == (36, 36)
-
-
-def test_investigation_child_wall_time_is_capped_independently_of_parent(monkeypatch):
-    events = []
-
-    async def fake_agent_turn(*args, **kwargs):
-        return AgentTurn(
-            content="Done.",
-            tool_calls=(),
-            message={"role": "assistant", "content": "Done."},
-            usage={"total_tokens": 8},
-        )
-
-    async def append_event(run_id, event_type, payload):
+    async def append_event(_run_id, event_type, payload):
         events.append((event_type, payload))
 
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = AgentRuntime(FakeExecutor(), FakeApprovals(), append_event)
+    runtime = AgentRuntime(executor or FakeExecutor(), FakeApprovals(), append_event)
     runtime._state_of("run-1").api_key = "api-key"
-    parent_budget = RunBudget(100, 1_500, 1.0, 100, "test")
-
-    asyncio.run(
-        runtime._investigate_repository(
-            "run-1",
-            make_request(),
-            "investigate-1",
-            {"query": "q"},
-            [],
-            parent_budget,
-        )
-    )
-
-    started = next(payload for kind, payload in events if kind == "subagent.started")
-    assert (
-        started["budget"]["max_wall_seconds"]
-        == investigation_module.INVESTIGATION_MAX_WALL_SECONDS
-    )
-    assert investigation_module.INVESTIGATION_MAX_WALL_SECONDS == 300
+    return runtime, events
 
 
-def test_investigation_wall_seconds_never_exceeds_ceiling_for_any_parent_remaining_time():
-    for remaining in (0, 5, 10, 299, 300, 301, 1_500, 5_400):
-        parent = RunBudget(100, remaining, 1.0, 100, "test")
-        wall = investigation_module.investigation_wall_seconds(parent)
-        assert (
-            investigation_module.INVESTIGATION_MIN_WALL_SECONDS
-            <= wall
-            <= investigation_module.INVESTIGATION_MAX_WALL_SECONDS
-        )
-        if (
-            investigation_module.INVESTIGATION_MIN_WALL_SECONDS
-            < remaining
-            < investigation_module.INVESTIGATION_MAX_WALL_SECONDS
-        ):
-            assert wall <= remaining
+def make_runtime(executor=None) -> AgentRuntime:
+    return recording_runtime(executor)[0]
 
 
-class TurnExecutor(FakeExecutor):
-    async def status(self):
-        return {
-            "workspace_id": "workspace",
-            "environment": {"workspace_root": "/work", "limits": {}},
-        }
-
-
-def _investigate_calls(turn: int, count: int) -> tuple[dict, ...]:
-    return tuple(
-        {
-            "id": f"inv-{turn}-{index}",
-            "function": {
-                "name": "investigate_repository",
-                "arguments": json.dumps({"query": f"question {index}"}),
-            },
-        }
-        for index in range(count)
-    )
-
-
-def test_investigation_call_budget_resets_each_turn(monkeypatch):
-    parent_turns = []
-    final_messages = []
-
-    async def fake_agent_turn(model, messages, api_key, mode, *args, **kwargs):
-        if model != "parent-model":
-            return AgentTurn(
-                content="Found it.",
-                tool_calls=(),
-                message={"role": "assistant", "content": "Found it."},
-                usage={"total_tokens": 8},
-            )
-        parent_turns.append(len(parent_turns) + 1)
-        if len(parent_turns) == 1:
-            calls = _investigate_calls(1, 5)
-        elif len(parent_turns) == 2:
-            calls = _investigate_calls(2, 4)
-        else:
-            final_messages.extend(messages)
-            return AgentTurn(
-                content="All done.",
-                tool_calls=(),
-                message={"role": "assistant", "content": "All done."},
-                usage={"total_tokens": 8},
-            )
-        return AgentTurn(
-            content="",
-            tool_calls=calls,
-            message={"role": "assistant", "content": "", "tool_calls": list(calls)},
-            usage={"total_tokens": 8},
-        )
-
-    events = []
-
-    async def append_event(run_id, event_type, payload):
-        events.append((event_type, payload))
-
-    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = AgentRuntime(TurnExecutor(), FakeApprovals(), append_event)
-    asyncio.run(runtime.run("run-1", make_request(), "api-key"))
-
-    assert "run.failed" not in [kind for kind, _ in events]
-    results = {
-        message["tool_call_id"]: json.loads(message["content"])
-        for message in final_messages
-        if message.get("role") == "tool"
-    }
-    turn_one = [results[f"inv-1-{index}"] for index in range(5)]
-    turn_two = [results[f"inv-2-{index}"] for index in range(4)]
-    assert all(item.get("summary") == "Found it." for item in turn_one[:4])
-    assert "Investigation call budget exhausted (4 calls per turn)." == turn_one[4]["error"]
-    assert all(item.get("summary") == "Found it." for item in turn_two)
-    assert runtime._state == {}
+def _name_call(call_id: str, name: str, arguments: dict | str) -> dict:
+    if not isinstance(arguments, str):
+        arguments = json.dumps(arguments)
+    return {"id": call_id, "function": {"name": name, "arguments": arguments}}
 
 
 def _read_call(call_id: str, path: str = "README.md") -> dict:
-    return {
-        "id": call_id,
-        "function": {"name": "read", "arguments": json.dumps({"path": path})},
-    }
+    return _name_call(call_id, "read", {"path": path})
 
 
 def _tool_turn(*calls: dict) -> AgentTurn:
@@ -553,6 +112,31 @@ def _text_turn(text: str) -> AgentTurn:
         message={"role": "assistant", "content": text},
         usage={"total_tokens": 8},
     )
+
+
+def _cost_turn(cost: float, text: str = "", *calls: dict) -> AgentTurn:
+    message: dict = {"role": "assistant", "content": text}
+    if calls:
+        message["tool_calls"] = list(calls)
+    return AgentTurn(
+        content=text,
+        tool_calls=tuple(calls),
+        message=message,
+        usage={"cost": cost, "total_tokens": 8},
+    )
+
+
+def _scripted(monkeypatch, *turns: AgentTurn) -> list[dict]:
+    """Answer each child turn from ``turns`` in order and record what every turn was sent."""
+    remaining = list(turns)
+    calls: list[dict] = []
+
+    async def fake_agent_turn(model, messages, *args, **kwargs):
+        calls.append({"messages": [dict(item) for item in messages], **kwargs})
+        return remaining.pop(0)
+
+    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
+    return calls
 
 
 def _investigate(runtime: AgentRuntime, parent_budget: RunBudget | None = None) -> dict:
@@ -579,6 +163,207 @@ def _assert_tool_calls_answered(messages: list[dict]) -> None:
     for message in messages:
         for call in message.get("tool_calls") or ():
             assert call["id"] in answered, f"dangling tool call {call['id']}"
+
+
+def _tool_messages(messages: list[dict]) -> list[str]:
+    return [message["content"] for message in messages if message.get("role") == "tool"]
+
+
+def test_investigator_prompt_explains_plan_harness_budget_and_its_own_wall_time(monkeypatch):
+    calls = _scripted(
+        monkeypatch, _text_turn("The answer is supported by the inspected files.")
+    )
+    runtime, events = recording_runtime()
+
+    _investigate(runtime, RunBudget(100, 1_500, 1.0, 100, "test"))
+
+    system = calls[0]["messages"][0]["content"]
+    assert "bounded plan-mode harness" in system
+    assert "read, grep, find, ls, and status" in system
+    assert "36 tool calls" in system
+    assert "36 iterations" in system
+    assert "stop researching once you have enough evidence" in system
+    assert "final available tool call" in system
+    assert calls[0]["allowed_tools"] == ALLOWED
+    # The child's wall time is its own ceiling, not the parent's longer remaining time.
+    started = next(payload for kind, payload in events if kind == "subagent.started")
+    assert started["budget"]["max_wall_seconds"] == 300
+
+
+def test_investigator_reserves_final_budget_for_synthesis(monkeypatch):
+    monkeypatch.setattr(investigation_module, "INVESTIGATION_MAX_ITERATIONS", 2)
+    monkeypatch.setattr(investigation_module, "INVESTIGATION_MAX_TOOL_CALLS", 2)
+    calls = _scripted(
+        monkeypatch,
+        _tool_turn(_read_call("read-1")),
+        _text_turn("README documents the behavior."),
+    )
+
+    result = _investigate(make_runtime())
+
+    assert len(calls) == 2
+    assert calls[0]["allowed_tools"] == ALLOWED
+    assert calls[0]["offered_tools"] == calls[1]["offered_tools"]
+    assert calls[1]["allowed_tools"] == set()
+    assert any(
+        message["role"] == "user" and "Stop repository exploration now" in message["content"]
+        for message in calls[1]["messages"]
+    )
+    assert result["summary"] == "README documents the behavior."
+    assert result["truncated"] is True
+
+
+@pytest.mark.parametrize(
+    ("invalid", "executed", "code"),
+    [
+        pytest.param(
+            (_name_call("glob-1", "glob", {"pattern": "*.py"}), _read_call("read-1")),
+            ["read"],
+            "investigation.tool_not_permitted",
+            id="unknown-tool",
+        ),
+        pytest.param(
+            (
+                _name_call("read-bad-1", "read", "{not-json"),
+                _name_call("read-bad-2", "read", '["README.md"]'),
+            ),
+            [],
+            "investigation.invalid_tool_arguments",
+            id="bad-arguments",
+        ),
+    ],
+)
+def test_an_invalid_call_is_answered_with_its_error_and_the_child_recovers(
+    monkeypatch, invalid: tuple[dict, dict], executed: list[str], code: str
+):
+    calls = _scripted(
+        monkeypatch,
+        _tool_turn(invalid[0]),
+        _tool_turn(invalid[1]),
+        _text_turn("Recovered after the invalid call."),
+    )
+    executor = FakeExecutor()
+    runtime, events = recording_runtime(executor)
+
+    result = _investigate(runtime)
+
+    assert executor.executed == executed
+    assert len(calls) == 3
+    assert any(code in content for content in _tool_messages(calls[1]["messages"]))
+    if not executed:
+        assert any(code in content for content in _tool_messages(calls[2]["messages"]))
+    kinds = [kind for kind, _payload in events]
+    assert kinds.count("subagent.tool_call") == 2
+    assert kinds.count("subagent.tool_result") == 2
+    assert "subagent.failed" not in kinds
+    assert result["summary"] == "Recovered after the invalid call."
+
+
+def test_investigation_budget_exhaustion_returns_partial_success(monkeypatch):
+    async def fake_agent_turn(*args, **kwargs):
+        return _tool_turn(_read_call("read-1"))
+
+    def fail_investigation_tool_call(self):
+        if self.profile_name == "investigation":
+            raise BudgetExceededError("tool-call", 37, 36, "tool calls")
+        self.tool_calls += 1
+        self.check()
+
+    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(
+        investigation_module.RunBudget, "consume_tool_call", fail_investigation_tool_call
+    )
+
+    result = _investigate(make_runtime())
+
+    assert result["truncated"] is True
+    assert result["budget_exhausted"] is True
+    assert "partial repository analysis" in result["error"]
+    # The digest names the limit that actually stopped exploration, not a generic budget.
+    assert result["stop_cause"] == "tool_calls"
+    assert "tool-call limit" in result["summary"]
+    assert "Next step:" in result["summary"]
+
+
+def test_coding_profiles_and_the_investigation_have_their_documented_limits():
+    limits = {
+        profile.name: (profile.max_iterations, profile.max_tool_calls)
+        for profile in (STANDARD_CODING_PROFILE, EXTENDED_CODING_PROFILE, LARGE_CODING_PROFILE)
+    }
+    assert list(limits.values()) == [(600, 900), (1_200, 1_800), (1_800, 2_700)]
+    assert (
+        investigation_module.INVESTIGATION_MAX_ITERATIONS,
+        investigation_module.INVESTIGATION_MAX_TOOL_CALLS,
+    ) == (36, 36)
+
+
+@pytest.mark.parametrize(
+    ("remaining", "expected"),
+    [
+        (0, 10),
+        (5, 10),
+        (10, 10),
+        (299, 299),
+        (300, 300),
+        (301, 300),
+        (1_500, 300),
+        (5_400, 300),
+    ],
+)
+def test_child_wall_time_stays_between_its_floor_and_ceiling(
+    monkeypatch, remaining: int, expected: int
+):
+    monkeypatch.setattr(budgets_module.time, "monotonic", lambda: 1_000.0)
+    parent = RunBudget(100, remaining, 1.0, 100, "test")
+    assert investigation_module.investigation_wall_seconds(parent) == expected
+
+
+def _investigate_calls(turn: int, count: int) -> tuple[dict, ...]:
+    return tuple(
+        _name_call(
+            f"inv-{turn}-{index}", "investigate_repository", {"query": f"question {index}"}
+        )
+        for index in range(count)
+    )
+
+
+def test_investigation_call_budget_resets_each_turn(monkeypatch):
+    parent_turns = iter(
+        (_tool_turn(*_investigate_calls(1, 5)), _tool_turn(*_investigate_calls(2, 4)))
+    )
+    final_messages = []
+
+    async def fake_agent_turn(model, messages, api_key, mode, *args, **kwargs):
+        if model != "parent-model":
+            return _text_turn("Found it.")
+        turn = next(parent_turns, None)
+        if turn is None:
+            final_messages.extend(messages)
+            return _text_turn("All done.")
+        return turn
+
+    events = []
+
+    async def append_event(run_id, event_type, payload):
+        events.append((event_type, payload))
+
+    monkeypatch.setattr(turns_module, "agent_turn", fake_agent_turn)
+    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
+    runtime = AgentRuntime(FakeExecutor(), FakeApprovals(), append_event)
+    asyncio.run(runtime.run("run-1", make_request(), "api-key"))
+
+    assert "run.failed" not in [kind for kind, _ in events]
+    results = {
+        message["tool_call_id"]: json.loads(message["content"])
+        for message in final_messages
+        if message.get("role") == "tool"
+    }
+    turn_one = [results[f"inv-1-{index}"] for index in range(5)]
+    turn_two = [results[f"inv-2-{index}"] for index in range(4)]
+    assert all(item.get("summary") == "Found it." for item in turn_one[:4])
+    assert "Investigation call budget exhausted (4 calls per turn)." == turn_one[4]["error"]
+    assert all(item.get("summary") == "Found it." for item in turn_two)
+    assert runtime._state == {}
 
 
 def test_budget_boundary_mid_turn_answers_every_tool_call_before_synthesis(monkeypatch):
@@ -700,41 +485,6 @@ def test_transient_provider_errors_are_retried(monkeypatch):
     assert result["summary"] == "Recovered after retries."
 
 
-def test_provider_failure_after_evidence_still_returns_a_summary(monkeypatch):
-    calls = []
-
-    async def fake_agent_turn(model, messages, *args, **kwargs):
-        calls.append(kwargs["allowed_tools"])
-        if len(calls) == 1:
-            return _tool_turn(_read_call("read-1", "src/app.py"))
-        if kwargs["allowed_tools"]:
-            raise investigation_module.ProviderError(
-                "provider.agent_error",
-                "OpenRouter agent request failed (400): context too long.",
-            )
-        return _text_turn("Summary from gathered evidence.")
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    result = _investigate(make_runtime())
-
-    assert result["summary"] == "Summary from gathered evidence."
-    assert result["stop_reason"] == "provider_error"
-    assert "context too long" in result["provider_error"]
-
-
-def test_provider_failure_without_evidence_reports_failure(monkeypatch):
-    async def fake_agent_turn(*args, **kwargs):
-        raise investigation_module.ProviderError(
-            "provider.agent_error", "OpenRouter agent request failed (401): bad key."
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    result = _investigate(make_runtime())
-
-    assert "bad key" in result["error"]
-    assert result["fallback"]
-
-
 def test_investigation_results_keep_their_own_per_result_bound(monkeypatch):
     class LargeExecutor(FakeExecutor):
         async def execute(self, request):
@@ -749,42 +499,13 @@ def test_investigation_results_keep_their_own_per_result_bound(monkeypatch):
         return _text_turn("Done.")
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime = AgentRuntime(LargeExecutor(), FakeApprovals(), record_event)
-    runtime._state_of("run-1").api_key = "api-key"
-    _investigate(runtime)
+    _investigate(make_runtime(LargeExecutor()))
 
     tool_message = next(m for m in seen[1] if m.get("role") == "tool")
     payload = json.loads(tool_message["content"])
     assert not payload["data"].get("truncated")  # not starved by the parent's ledger
     assert payload["truncated"] is True  # but bounded per result
     assert len(payload["output"]) <= investigation_module.INVESTIGATION_MAX_OUTPUT_CHARS + 100
-
-
-def _name_call(call_id: str, name: str, arguments: dict) -> dict:
-    return {"id": call_id, "function": {"name": name, "arguments": json.dumps(arguments)}}
-
-
-def _cost_turn(cost: float, text: str = "", *calls: dict) -> AgentTurn:
-    message: dict = {"role": "assistant", "content": text}
-    if calls:
-        message["tool_calls"] = list(calls)
-    return AgentTurn(
-        content=text,
-        tool_calls=tuple(calls),
-        message=message,
-        usage={"cost": cost, "total_tokens": 8},
-    )
-
-
-def _recording_runtime(executor=None) -> tuple[AgentRuntime, list[tuple[str, dict]]]:
-    events: list[tuple[str, dict]] = []
-
-    async def append_event(_run_id, event_type, payload):
-        events.append((event_type, payload))
-
-    runtime = AgentRuntime(executor or FakeExecutor(), FakeApprovals(), append_event)
-    runtime._state_of("run-1").api_key = "api-key"
-    return runtime, events
 
 
 def test_parent_budget_crossed_during_synthesis_keeps_the_paid_summary(monkeypatch):
@@ -800,7 +521,7 @@ def test_parent_budget_crossed_during_synthesis_keeps_the_paid_summary(monkeypat
         return _cost_turn(cost, "The summary already paid for.")
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime, events = _recording_runtime()
+    runtime, events = recording_runtime()
 
     result = _investigate(runtime, RunBudget(100, 600, 0.10, 100, "test"))
 
@@ -814,6 +535,7 @@ def test_parent_budget_crossed_during_synthesis_keeps_the_paid_summary(monkeypat
 def test_an_executor_failure_mid_loop_still_returns_a_usable_payload(monkeypatch):
     class FailingExecutor(FakeExecutor):
         def __init__(self) -> None:
+            super().__init__()
             self.calls = 0
 
         async def execute(self, request):
@@ -834,7 +556,7 @@ def test_an_executor_failure_mid_loop_still_returns_a_usable_payload(monkeypatch
         return _text_turn("Summary despite the lost executor.")
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime, events = _recording_runtime(FailingExecutor())
+    runtime, events = recording_runtime(FailingExecutor())
 
     result = _investigate(runtime)
 
@@ -846,43 +568,6 @@ def test_an_executor_failure_mid_loop_still_returns_a_usable_payload(monkeypatch
     assert kinds.count("subagent.executor_error") == 1
     assert "subagent.failed" not in kinds
     assert kinds[-1] == "subagent.completed"
-
-
-def test_a_listing_only_investigation_survives_a_provider_error(monkeypatch):
-    class ListingExecutor:
-        async def execute(self, request):
-            output, data = {
-                "find": ("file\t120\tsrc/app.py", {"count": 1}),
-                "ls": ("directory\t-\tsrc", {"count": 1}),
-                "status": ("M  docs/README.md", {"changes": [{"path": "docs/README.md"}]}),
-            }[request.tool]
-            return ToolResult(request.request_id, True, output=output, data=data)
-
-    turns = []
-
-    async def fake_agent_turn(model, messages, *args, **kwargs):
-        turns.append(kwargs["allowed_tools"])
-        if len(turns) == 1:
-            return _tool_turn(
-                _name_call("find-1", "find", {"glob": "*app*"}),
-                _name_call("ls-1", "ls", {"path": "src"}),
-                _name_call("status-1", "status", {}),
-            )
-        raise investigation_module.ProviderError(
-            "provider.agent_error", "OpenRouter agent request failed (503)."
-        )
-
-    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    runtime, _events = _recording_runtime(ListingExecutor())
-
-    result = _investigate(runtime)
-
-    # A listing is evidence: the digest names what was found and what was never opened.
-    assert result["stop_cause"] == "provider_error"
-    assert "failed before it could write a summary" in result["summary"]
-    assert "Paths it listed but never read" in result["summary"]
-    assert "src/app.py" in result["summary"]
-    assert "docs/README.md" in result["summary"]
 
 
 def test_retries_and_synthesis_stay_within_the_child_wall_budget(monkeypatch):
@@ -947,7 +632,7 @@ def test_every_failure_payload_carries_a_summary_and_an_error_code():
     # Even a caller that passes no summary gets a non-empty one.
     assert InvestigationResult.failed(INVESTIGATION_FAILED, "boom").to_dict()["summary"]
 
-    runtime, _events = _recording_runtime()
+    runtime = make_runtime()
     request = make_request()
     runtime._state_of("run-1").investigation_calls = request.investigation_call_budget
     messages: list[dict] = []
@@ -966,6 +651,74 @@ def test_every_failure_payload_carries_a_summary_and_an_error_code():
     assert capped["summary"]
     assert capped["used"] == request.investigation_call_budget
 
-    short = _investigate(_recording_runtime()[0], RunBudget(100, 600, 0.01, 100, "test"))
+    short = _investigate(make_runtime(), RunBudget(100, 600, 0.01, 100, "test"))
     assert short["error_code"] == INVESTIGATION_FAILED
     assert short["summary"].startswith("No investigation ran")
+
+
+@pytest.mark.parametrize(
+    ("explore", "synthesis", "error", "expected"),
+    [
+        pytest.param(
+            (_read_call("read-1", "src/app.py"),),
+            "Summary from gathered evidence.",
+            "OpenRouter agent request failed (400): context too long.",
+            {
+                "summary": "Summary from gathered evidence.",
+                "stop_reason": "provider_error",
+                "provider_error": ("context too long",),
+            },
+            id="after-evidence",
+        ),
+        pytest.param(
+            (),
+            None,
+            "OpenRouter agent request failed (401): bad key.",
+            {"error": ("bad key",), "fallback": True},
+            id="without-evidence",
+        ),
+        pytest.param(
+            (
+                _name_call("find-1", "find", {"glob": "*app*"}),
+                _name_call("ls-1", "ls", {"path": "src"}),
+                _name_call("status-1", "status", {}),
+            ),
+            None,
+            "OpenRouter agent request failed (503).",
+            {
+                # A listing is evidence: the digest names what was found and never opened.
+                "stop_cause": "provider_error",
+                "summary": (
+                    "failed before it could write a summary",
+                    "Paths it listed but never read",
+                    "src/app.py",
+                    "docs/README.md",
+                ),
+            },
+            id="listing-only",
+        ),
+    ],
+)
+def test_a_provider_failure_returns_what_the_gathered_evidence_supports(
+    monkeypatch, explore: tuple[dict, ...], synthesis: str | None, error: str, expected: dict
+):
+    turns = []
+
+    async def fake_agent_turn(model, messages, *args, **kwargs):
+        turns.append(kwargs["allowed_tools"])
+        if len(turns) == 1 and explore:
+            return _tool_turn(*explore)
+        if synthesis is not None and not kwargs["allowed_tools"]:
+            return _text_turn(synthesis)
+        raise investigation_module.ProviderError("provider.agent_error", error)
+
+    monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
+    result = _investigate(make_runtime())
+
+    for key, wanted in expected.items():
+        if isinstance(wanted, tuple):
+            assert all(part in result[key] for part in wanted), (key, result[key])
+        elif wanted is True:
+            assert result[key], key
+        else:
+            assert result[key] == wanted, key

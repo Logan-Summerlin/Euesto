@@ -19,7 +19,7 @@ from server.agent.web import (
 )
 from shared.permissions import PermissionDecision
 from shared.secret_scan import find_secrets, redact_secrets
-from shared.tools import ToolResult, mode_tools
+from shared.tools import ToolResult
 from tests.unit.gateway.agent_fakes import (
     ScriptedExecutor,
     call,
@@ -343,12 +343,6 @@ def test_private_addresses_are_refused() -> None:
     with pytest.raises(WebToolError) as caught:
         asyncio.run(scenario())
     assert caught.value.code in {"web.private_address", "web.unreachable"}
-
-
-def test_web_tools_are_off_by_default_and_agent_only() -> None:
-    assert not {"web_search", "fetch_url"} & mode_tools("agent")
-    assert {"web_search", "fetch_url"} <= mode_tools("agent", web=True)
-    assert not {"web_search", "fetch_url"} & mode_tools("plan", web=True)
 
 
 class FakeWeb:

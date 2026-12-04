@@ -19,6 +19,7 @@ from shared.responses import GatewayStatus
 from src.desktop.generation import SANDBOX_EXPLAINED_KEY
 from src.storage import Storage
 from src.workspace_broker import workspace_id
+from tests.helpers import TOKEN
 
 
 @pytest.fixture
@@ -170,7 +171,7 @@ def test_agent_run_request_carries_the_selected_policy(bridge, monkeypatch) -> N
 
     monkeypatch.setattr("src.desktop.generation.AgentWorker", FakeWorker)
     monkeypatch.setattr("src.desktop.generation.get_api_key", lambda: "key")
-    backend.runtime.gateway_token = "t" * 43
+    backend.runtime.gateway_token = TOKEN
     backend.sendMessage("change the file", False)
     assert captured["approval_policy"] == "sandbox"
     assert captured["network_mode"] == "none"

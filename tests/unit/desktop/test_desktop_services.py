@@ -39,6 +39,7 @@ from src.gateway_client import GatewayConnection, GatewayError
 from src.storage import Storage
 from src.workers import AgentWorker, staging_worker, track
 from src.workspace_broker import workspace_id
+from tests.helpers import TOKEN
 from tests.unit.desktop.desktop_fakes import FakeHost, Recorder
 
 
@@ -719,7 +720,7 @@ def ready_staging(host, staging, monkeypatch):
     FakeStagingWorker.started = []
     monkeypatch.setattr(staging_module, "staging_worker", FakeStagingWorker)
     monkeypatch.setattr(staging_module, "QTimer", ImmediateTimer)
-    host.runtime.connection = lambda: GatewayConnection(token="t" * 43)
+    host.runtime.connection = lambda: GatewayConnection(token=TOKEN)
     host.runtime.workspace_ready = lambda: True
     return service
 
@@ -735,7 +736,7 @@ def test_leaving_with_clean_or_unreachable_staging_proceeds_at_once(
     ready_staging.guard_leave(lambda: left.append(1), closing=True)
     assert left == [1] and FakeStagingWorker.started == []
 
-    host.runtime.connection = lambda: GatewayConnection(token="t" * 43)
+    host.runtime.connection = lambda: GatewayConnection(token=TOKEN)
     ready_staging.guard_leave(lambda: left.append(2), closing=True)
     FakeStagingWorker.started[-1].succeed({"data": {"unpublished_changes": False}})
     assert left == [1, 2] and host.leaveRequested.calls == []
@@ -888,7 +889,7 @@ def test_gateway_notices_are_shown_once_and_acknowledged(
     workspace = tmp_path / "projects" / "demo"
     workspace.mkdir(parents=True)
     runtime = _runtime(host, storage)
-    runtime.gateway_token = "t" * 43
+    runtime.gateway_token = TOKEN
     status = _status(
         workspace, notices=({"notice_id": "rules-1", "message": "Broad Bash rules disabled."},)
     )

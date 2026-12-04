@@ -370,3 +370,30 @@ def test_a_nested_call_that_breaks_its_schema_never_reaches_the_executor(monkeyp
     shown = json.loads(str(result["content"]))
     assert shown["error_code"] == "investigation.invalid_tool_arguments"
     assert "unknown field colour" in shown["output"]
+
+
+def test_repository_investigation_uses_the_requested_investigation_model(monkeypatch) -> None:
+    seen_models: list[str] = []
+
+    async def fake_agent_turn(model, *args, **kwargs):
+        seen_models.append(model)
+        return _turn("investigation complete")
+
+    async def append(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("server.agent.investigation.agent_turn", fake_agent_turn)
+    runtime = AgentRuntime(RecordingExecutor(), object(), append)
+    runtime._state_of("run").api_key = "test-key"
+    result = asyncio.run(
+        runtime._investigate_repository(
+            "run",
+            _request(),
+            "parent",
+            {"query": "find the entry point"},
+            [],
+            RunBudget(10, 120, 1.0, 10, "test"),
+        )
+    )
+    assert result is False
+    assert seen_models == ["xiaomi/mimo-v2.5"]
