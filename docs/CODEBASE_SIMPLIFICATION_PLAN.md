@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–3 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–4 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -189,6 +189,15 @@ Delete each item after re-grepping it. Items referenced only from tests are dele
 - **Single-shot `chunk` signal:** the text moves onto `complete`/`failed` and the `chunk` signal goes away, along with `stream_chunks`, `on_stream_chunk` and the fallback run-id path that never fires. Text is still saved on failure.
 
 ## Phase 4: Reorganisation
+
+**Done**, with these differences from the text below:
+
+- `runtime.py` is 1,212 lines: the loop, dispatch and per-run state stay; the five mixin modules (`compaction`, `file_ledger`, `turns`, `gateway_tools`, `approvals`) hold the rest.
+- `staging.py` keeps the service class (`StagingPublicationService`); `publication.py` is a mixin it composes, so the bridge still holds one staging service.
+- The skill name pattern, scopes and size bound that both the desktop parser and the gateway renderer check live in `shared/requests.py`, beside the skill wire fields.
+- `shared/investigation.py` became `server/agent/investigation_report.py` (`server/openrouter/agent.py` reads its bounds, so it cannot merge into the loop module). `shared/publication_risk.py` became `src/publication_risk.py`, not `src/desktop/`: `src/approval_display.py` imports it, and importing `src/desktop/` from there would cycle through the services.
+- `local_path` moved to the bridge, which turns QML URLs into paths; the services take paths. A structural test now keeps `src/` from importing `server/`.
+- The dialogs take the window as `app`. `thousands()` formats with `toLocaleString(Qt.locale(), "f", 0)`: a bare `toLocaleString()` switches to exponent form from a million up, which the model list showed for 1M-token windows.
 
 1. **Split `server/agent/runtime.py`** along the seams the per-run objects from 3.1 create. Target about 1,000 lines left in `runtime.py`, with no logic changes.
    - `compaction.py`: the `ContextMeter` per-run object, `HighWater`, `ContextFloorTooLarge`, the prompt estimate and `_maybe_compact`.
