@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 from executor.errors import ExecutorToolError
 from executor.tools.edit import edit
@@ -15,28 +13,31 @@ from server.agent import compaction as compaction_module
 from server.agent import turns as turns_module
 from server.agent.file_ledger import SeenFile, _merge_coverage
 from server.agent.runtime import AgentRuntime
-from server.openrouter.agent import AgentTurn, agent_payload
-from shared.requests import AgentRunRequest
-from shared.tools import ToolRequest, ToolResult
+from shared.tools import ToolResult
+from tests.unit.gateway.agent_fakes import (
+    AllowApprovals,
+    Provider,
+    ScriptedExecutor,
+    call,
+    final_turn,
+    make_request,
+    of_kind,
+    raw_call,
+    run,
+    tool_contents,
+    tools_turn,
+)
 
 
-class AllowApprovals:
-    async def wait(self, *args, **kwargs):
-        from shared.permissions import PermissionDecision
-
-        return PermissionDecision.ALLOW_RUN
-
-
-class ScriptedExecutor:
-    """A deterministic read/status executor with optional status failure."""
+class FeedbackExecutor(ScriptedExecutor):
+    """A minimal session context, reads with chosen fields, and an optional status failure."""
 
     def __init__(
         self, *, read_data: dict | None = None, status_ok: bool = True, read_bytes: int = 20
     ) -> None:
+        super().__init__(read_bytes)
         self.read_data = read_data or {}
         self.status_ok = status_ok
-        self.read_bytes = read_bytes
-        self.requests: list[ToolRequest] = []
 
     async def status(self):
         return {"workspace_id": "workspace", "environment": {}}
@@ -99,14 +100,8 @@ class ScriptedExecutor:
             )
         return ToolResult(request.request_id, True, output="ok", data={})
 
-    async def cancel(self, request_id):
-        return None
 
-    async def manifest(self, run_id, approval_id):
-        return SimpleNamespace(operations=())
-
-
-class RealToolsExecutor(ScriptedExecutor):
+class RealToolsExecutor(FeedbackExecutor):
     """Delegates read/write/edit to the real executor tools on a temporary staged root."""
 
     def __init__(self, root: Path) -> None:
@@ -163,101 +158,6 @@ class RealToolsExecutor(ScriptedExecutor):
         return ToolResult(request.request_id, True, output=output, data=data)
 
 
-class Provider:
-    def __init__(self, turns) -> None:
-        self.turns = list(turns)
-        self.payloads: list[dict] = []
-
-    async def __call__(
-        self,
-        model,
-        messages,
-        api_key,
-        mode,
-        provider_preferences=None,
-        allowed_tools=None,
-        **kwargs,
-    ):
-        for name in ("idle_timeout", "turn_timeout", "on_delta"):
-            kwargs.pop(name, None)
-        self.payloads.append(
-            agent_payload(model, messages, mode, provider_preferences, allowed_tools, **kwargs)
-        )
-        turn = self.turns.pop(0)
-        if isinstance(turn, Exception):
-            raise turn
-        return turn
-
-
-def call(call_id: str, name: str, arguments: dict) -> dict:
-    return {
-        "id": call_id,
-        "type": "function",
-        "function": {"name": name, "arguments": json.dumps(arguments)},
-    }
-
-
-def raw_call(call_id: str, name: str, arguments: str) -> dict:
-    return {
-        "id": call_id,
-        "type": "function",
-        "function": {"name": name, "arguments": arguments},
-    }
-
-
-def tools_turn(*calls, content: str = "", finish_reason: str | None = None) -> AgentTurn:
-    return AgentTurn(
-        content,
-        tuple(calls),
-        {"role": "assistant", "content": content, "tool_calls": list(calls)},
-        {"prompt_tokens": 100, "total_tokens": 110},
-        finish_reason,
-        "Provider-A",
-    )
-
-
-def final_turn(text: str = "done") -> AgentTurn:
-    return AgentTurn(
-        text,
-        (),
-        {"role": "assistant", "content": text},
-        {"prompt_tokens": 100, "total_tokens": 110},
-        "stop",
-        "Provider-A",
-    )
-
-
-def make_request(**overrides) -> AgentRunRequest:
-    values = {
-        "model": "openai/test-model",
-        "messages": ({"role": "user", "content": "do the task"},),
-        "mode": "agent",
-        "workspace_id": "workspace",
-        "approval_policy": "auto",
-        "session_id": "session-1",
-        "context_limit_tokens": 400_000,
-    }
-    values.update(overrides)
-    return AgentRunRequest(**values)
-
-
-def run(monkeypatch, turns, *, executor, request=None):
-    provider = Provider(turns)
-    monkeypatch.setattr(turns_module, "agent_turn", provider)
-    events: list[tuple[str, dict]] = []
-
-    async def append(_run_id, event_type, payload):
-        events.append((event_type, payload))
-
-    runtime = AgentRuntime(executor, AllowApprovals(), append)
-    asyncio.run(runtime.run("run-1", request or make_request(), "key"))
-    return provider, events, runtime
-
-
-def tool_contents(payload: dict) -> list[str]:
-    return [item["content"] for item in payload["messages"] if item["role"] == "tool"]
-
-
 def chunk_reads(root: Path, path: str, cap: int = 31_000) -> list[dict]:
     """The range calls that cover a file in contiguous model-facing chunks."""
     arguments: dict = {"path": path}
@@ -296,7 +196,7 @@ def test_chunked_reads_confirm_a_shrink_write_with_a_warning(
     ]
     turns.append(tools_turn(call("w1", "write", {"path": "a.py", "content": "tiny\n"})))
     turns.append(final_turn())
-    provider, _events, _runtime = run(monkeypatch, turns, executor=executor)
+    provider, _events, _saved, _runtime = run(monkeypatch, turns, executor=executor)
     write_request = next(item for item in executor.requests if item.tool == "write")
     assert write_request.arguments["expected_sha256"]
     content = tool_contents(provider.payloads[-1])[-1]
@@ -315,7 +215,7 @@ def test_a_partial_read_still_rejects_the_shrink_and_names_coverage(
         tools_turn(call("w1", "write", {"path": "a.py", "content": "tiny\n"})),
         final_turn(),
     ]
-    provider, _events, _runtime = run(monkeypatch, turns, executor=executor)
+    provider, _events, _saved, _runtime = run(monkeypatch, turns, executor=executor)
     write_request = next(item for item in executor.requests if item.tool == "write")
     assert "expected_sha256" not in write_request.arguments
     content = tool_contents(provider.payloads[-1])[-1]
@@ -375,13 +275,13 @@ def test_an_edit_after_a_partial_read_resets_coverage(tmp_path: Path, monkeypatc
         tools_turn(call("w1", "write", {"path": "a.py", "content": "tiny\n"})),
         final_turn(),
     ]
-    _provider, _events, _runtime = run(monkeypatch, turns, executor=executor)
+    _provider, _events, _saved, _runtime = run(monkeypatch, turns, executor=executor)
     write_request = next(item for item in executor.requests if item.tool == "write")
     assert "expected_sha256" not in write_request.arguments
 
 
 def test_the_re_read_note_names_coverage_and_the_continuation(monkeypatch) -> None:
-    executor = ScriptedExecutor(
+    executor = FeedbackExecutor(
         read_data={
             "start_line": 1,
             "end_line": 2,
@@ -392,7 +292,7 @@ def test_the_re_read_note_names_coverage_and_the_continuation(monkeypatch) -> No
             "next_start_line": 3,
         }
     )
-    provider, _events, _runtime = run(
+    provider, _events, _saved, _runtime = run(
         monkeypatch,
         [
             tools_turn(call("r1", "read", {"path": "a"})),
@@ -408,7 +308,7 @@ def test_the_re_read_note_names_coverage_and_the_continuation(monkeypatch) -> No
 
 
 def test_the_re_read_note_says_full_coverage() -> None:
-    runtime = AgentRuntime(ScriptedExecutor(), AllowApprovals(), lambda *args: None)
+    runtime = AgentRuntime(FeedbackExecutor(), AllowApprovals(), lambda *args: None)
     result = ToolResult(
         "r1",
         True,
@@ -444,7 +344,7 @@ def test_a_replace_write_confirms_the_whole_file_it_authored(
         tools_turn(call("w2", "write", {"path": "a.py", "content": "second\n"})),
         final_turn(),
     ]
-    _provider, _events, _runtime = run(monkeypatch, turns, executor=executor)
+    _provider, _events, _saved, _runtime = run(monkeypatch, turns, executor=executor)
     writes = [item for item in executor.requests if item.tool == "write"]
     assert len(writes) == 2
     assert "expected_sha256" not in writes[0].arguments
@@ -464,15 +364,15 @@ def test_append_after_a_partial_read_uses_the_known_hash(tmp_path: Path, monkeyp
         ),
         final_turn(),
     ]
-    _provider, _events, _runtime = run(monkeypatch, turns, executor=executor)
+    _provider, _events, _saved, _runtime = run(monkeypatch, turns, executor=executor)
     write_request = next(item for item in executor.requests if item.tool == "write")
     assert write_request.arguments["expected_sha256"]
     assert (root / "a.py").read_text(encoding="utf-8").endswith("tail\n")
 
 
 def test_a_length_truncated_bash_is_not_executed(monkeypatch) -> None:
-    executor = ScriptedExecutor()
-    provider, events, _runtime = run(
+    executor = FeedbackExecutor()
+    provider, events, _saved, _runtime = run(
         monkeypatch,
         [
             tools_turn(
@@ -490,7 +390,7 @@ def test_a_length_truncated_bash_is_not_executed(monkeypatch) -> None:
 
 
 def test_the_re_read_note_is_absent_once_the_earlier_result_is_gone() -> None:
-    runtime = AgentRuntime(ScriptedExecutor(), AllowApprovals(), lambda *args: None)
+    runtime = AgentRuntime(FeedbackExecutor(), AllowApprovals(), lambda *args: None)
     result = ToolResult(
         "r1",
         True,
@@ -503,9 +403,9 @@ def test_the_re_read_note_is_absent_once_the_earlier_result_is_gone() -> None:
 
 
 def test_a_length_truncated_write_is_refused_with_the_limit_and_size(monkeypatch) -> None:
-    executor = ScriptedExecutor()
+    executor = FeedbackExecutor()
     raw = '{"path": "a", "content": "' + "x" * 50
-    provider, events, _runtime = run(
+    provider, events, _saved, _runtime = run(
         monkeypatch,
         [tools_turn(raw_call("w1", "write", raw), finish_reason="length"), final_turn()],
         executor=executor,
@@ -519,8 +419,8 @@ def test_a_length_truncated_write_is_refused_with_the_limit_and_size(monkeypatch
 
 
 def test_a_complete_looking_write_on_a_length_turn_is_not_executed(monkeypatch) -> None:
-    executor = ScriptedExecutor()
-    _provider, _events, _runtime = run(
+    executor = FeedbackExecutor()
+    _provider, _events, _saved, _runtime = run(
         monkeypatch,
         [
             tools_turn(
@@ -535,7 +435,7 @@ def test_a_complete_looking_write_on_a_length_turn_is_not_executed(monkeypatch) 
 
 
 def test_a_valid_read_on_a_length_turn_still_executes(monkeypatch) -> None:
-    executor = ScriptedExecutor()
+    executor = FeedbackExecutor()
     run(
         monkeypatch,
         [
@@ -548,8 +448,8 @@ def test_a_valid_read_on_a_length_turn_still_executes(monkeypatch) -> None:
 
 
 def test_a_truncated_read_error_names_the_limit_and_size(monkeypatch) -> None:
-    executor = ScriptedExecutor()
-    provider, _events, _runtime = run(
+    executor = FeedbackExecutor()
+    provider, _events, _saved, _runtime = run(
         monkeypatch,
         [
             tools_turn(raw_call("r1", "read", '{"path": "a"'), finish_reason="length"),
@@ -566,10 +466,10 @@ def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
     # A 32,000-token window compacts on the eighth check, one summary request below its
     # 16,000-token effective mark.
     monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
-    executor = ScriptedExecutor(read_bytes=6_000)
+    executor = FeedbackExecutor(read_bytes=6_000)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     turns.insert(7, final_turn("Objective: finish.\nNext steps: read f6."))
-    provider, events, _runtime = run(
+    provider, events, _saved, _runtime = run(
         monkeypatch,
         [*turns, final_turn()],
         executor=executor,
@@ -586,7 +486,7 @@ def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
     after = provider.payloads[8]["messages"]
     handoff = next(item for item in after if str(item.get("content", "")).startswith("HANDOFF"))
     assert "Fresh staged status (application-generated):" in handoff["content"]
-    snapshots = [payload for kind, payload in events if kind == "context.status_snapshot"]
+    snapshots = of_kind(events, "context.status_snapshot")
     assert snapshots and snapshots[0]["ok"] is True
     assert snapshots[0]["counts"]["created"] == 1
     assert snapshots[0]["bytes"] <= 4_000
@@ -594,17 +494,17 @@ def test_compaction_uses_a_fresh_status_in_the_handoff(monkeypatch) -> None:
 
 def test_a_failed_status_call_does_not_fail_compaction(monkeypatch) -> None:
     monkeypatch.setattr(compaction_module, "TURN_GROWTH_RESERVE_TOKENS", 0)
-    executor = ScriptedExecutor(status_ok=False, read_bytes=6_000)
+    executor = FeedbackExecutor(status_ok=False, read_bytes=6_000)
     turns = [tools_turn(call(f"r{index}", "read", {"path": f"f{index}"})) for index in range(8)]
     turns.insert(7, final_turn("Objective: finish."))
-    provider, events, _runtime = run(
+    provider, events, _saved, _runtime = run(
         monkeypatch,
         [*turns, final_turn()],
         executor=executor,
         request=make_request(context_limit_tokens=32_000),
     )
     assert "context.status_unavailable" in [kind for kind, _payload in events]
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert compactions and compactions[0]["method"] == "summary"
     assert (
         "status unavailable; run status after compaction"
@@ -613,8 +513,8 @@ def test_a_failed_status_call_does_not_fail_compaction(monkeypatch) -> None:
 
 
 def test_two_identical_reads_in_one_batch_execute_once(monkeypatch) -> None:
-    executor = ScriptedExecutor()
-    provider, events, _runtime = run(
+    executor = FeedbackExecutor()
+    provider, events, _saved, _runtime = run(
         monkeypatch,
         [
             tools_turn(call("r1", "read", {"path": "a"}), call("r2", "read", {"path": "a"})),
@@ -628,7 +528,7 @@ def test_two_identical_reads_in_one_batch_execute_once(monkeypatch) -> None:
     ]
     assert contents[0].startswith("read a lines")
     assert contents[1] == "read a: duplicate of tool call r1 in this batch; use that result."
-    duplicates = [payload for kind, payload in events if kind == "read.duplicate_batch"]
+    duplicates = of_kind(events, "read.duplicate_batch")
     assert duplicates == [{"path": "a", "request_id": "r2", "duplicate_of": "r1"}]
 
 

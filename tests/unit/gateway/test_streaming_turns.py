@@ -12,10 +12,11 @@ from server.agent import turns as turns_module
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import AgentTurn, agent_turn
 from server.openrouter.errors import ProviderError
-from tests.unit.gateway.test_harness_loop import (
+from tests.unit.gateway.agent_fakes import (
     AllowApprovals,
     ScriptedExecutor,
     make_request,
+    of_kind,
 )
 
 
@@ -210,7 +211,7 @@ def test_streamed_text_is_journaled_at_a_bounded_rate(monkeypatch) -> None:
 
     runtime = AgentRuntime(ScriptedExecutor(), AllowApprovals(), append)
     asyncio.run(runtime.run("run-1", make_request(), "key"))
-    streamed = [payload for kind, payload in events if kind == "model.stream"]
+    streamed = of_kind(events, "model.stream")
     # Coalesced into 12-character events, capped at 25 characters per turn.
     assert [item["text"] for item in streamed] == ["abcdabcdabcd", "abcdabcdabcd", "a"]
     assert streamed[-1]["capped"] is True and {item["turn"] for item in streamed} == {1}

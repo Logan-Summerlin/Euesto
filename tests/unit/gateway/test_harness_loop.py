@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -14,247 +13,22 @@ from server.agent.compaction import recent_exchanges
 from server.agent.context import estimate_message_tokens
 from server.agent.prompts import PROMPT_VERSION, agent_prompt
 from server.agent.runtime import AgentRuntime
-from server.openrouter.agent import AgentTurn, agent_payload, serialize_payload
+from server.openrouter.agent import agent_payload, serialize_payload
 from server.openrouter.errors import REASONING_EFFORT_REJECTED, ProviderError
-from shared.requests import AgentRunRequest
 from shared.tools import ToolResult
-
-
-class ScriptedExecutor:
-    """Answers every tool with a deterministic result; reads return large text on demand."""
-
-    def __init__(self, read_bytes: int = 100, *, file_hash: str = "a" * 64) -> None:
-        self.read_bytes = read_bytes
-        self.file_hash = file_hash
-        self.requests = []
-
-    async def status(self):
-        return {
-            "workspace_id": "workspace",
-            "environment": {
-                "workspace_root": ".",
-                "limits": {
-                    "max_command_seconds": {
-                        "requested": None,
-                        "configured": 900,
-                        "hard_ceiling": 3600,
-                        "effective": 900,
-                        "source": "constructor",
-                    }
-                },
-                "developer_executables": ["python3", "git"],
-            },
-        }
-
-    async def workspace_snapshot(self):
-        return {
-            "agents_md": "Run the fast checks.",
-            "snapshot": {
-                "file_count": 3,
-                "directory_count": 1,
-                "languages": [{"name": "Python", "files": 2}],
-                "manifests": ["pyproject.toml"],
-                "checks": ["python -m pytest"],
-                "layout": [{"path": "src", "type": "directory", "files": 2}],
-            },
-        }
-
-    async def execute(self, request):
-        self.requests.append(request)
-        if request.tool == "read":
-            text = "x" * min(self.read_bytes, int(request.arguments.get("max_bytes") or 10**9))
-            return ToolResult(
-                request.request_id,
-                True,
-                output=text,
-                data={
-                    "path": request.arguments["path"],
-                    "sha256": self.file_hash,
-                    "size_bytes": self.read_bytes,
-                    "content_bytes": len(text),
-                    "consumed_bytes": len(text),
-                    "start_line": 1,
-                    "end_line": 1,
-                    "line_count": 1,
-                    "byte_offset": 0,
-                    "truncated": False,
-                },
-            )
-        if request.tool in {"edit", "write"}:
-            return ToolResult(
-                request.request_id,
-                True,
-                output="ok",
-                data={
-                    "path": request.arguments["path"],
-                    "old_sha256": self.file_hash,
-                    "new_sha256": "b" * 64,
-                    "actual_occurrences": 1,
-                    "diff": {
-                        "text": "--- a\n+++ a\n@@ -1,2 +1,2 @@\n ctx\n-old\n+new",
-                        "added_lines": 1,
-                        "removed_lines": 1,
-                    },
-                    "workspace_status": {"staged": True, "created": [], "modified": ["a"]},
-                },
-            )
-        return ToolResult(request.request_id, True, output="ok", data={})
-
-    async def cancel(self, request_id):
-        return None
-
-    async def manifest(self, run_id, approval_id):
-        return SimpleNamespace(operations=())
-
-
-class AllowApprovals:
-    async def wait(self, *args, **kwargs):
-        from shared.permissions import PermissionDecision
-
-        return PermissionDecision.ALLOW_RUN
-
-
-class Provider:
-    """A scripted provider: each call pops the next turn (or raises it) and records the
-    exact request bytes the gateway would send.
-
-    With ``usage_from_payload`` it reports the prompt tokens the serialized payload actually
-    holds (messages plus tool schemas), so a scenario can check that the loop compacts before a
-    real prompt exceeds the mark instead of trusting the fixed fixture count.
-    """
-
-    def __init__(self, turns, *, usage_from_payload: bool = False) -> None:
-        self.turns = list(turns)
-        self.usage_from_payload = usage_from_payload
-        self.payloads: list[dict] = []
-        self.bodies: list[bytes] = []
-        self.on_call = None
-
-    async def __call__(
-        self,
-        model,
-        messages,
-        api_key,
-        mode,
-        provider_preferences=None,
-        allowed_tools=None,
-        **kwargs,
-    ):
-        for name in ("idle_timeout", "turn_timeout", "on_delta"):
-            kwargs.pop(name, None)
-        payload = agent_payload(
-            model, messages, mode, provider_preferences, allowed_tools, **kwargs
-        )
-        self.payloads.append(json.loads(serialize_payload(payload)))
-        self.bodies.append(serialize_payload(payload))
-        if self.on_call:
-            self.on_call(len(self.payloads))
-        turn = self.turns.pop(0)
-        if isinstance(turn, Exception):
-            raise turn
-        return self._measured(turn) if self.usage_from_payload else turn
-
-    def _measured(self, turn: AgentTurn) -> AgentTurn:
-        payload = self.payloads[-1]
-        schemas = json.dumps(payload["tools"], ensure_ascii=False, separators=(",", ":"))
-        prompt = estimate_message_tokens(payload["messages"]) + estimate_message_tokens(
-            [{"role": "system", "content": schemas}]
-        )
-        usage = {**turn.usage, "prompt_tokens": prompt, "cached_tokens": prompt // 2}
-        return AgentTurn(
-            turn.content,
-            turn.tool_calls,
-            turn.message,
-            usage,
-            turn.finish_reason,
-            turn.provider,
-            turn.model,
-        )
-
-
-def call(call_id: str, name: str, arguments: dict) -> dict:
-    return {
-        "id": call_id,
-        "type": "function",
-        "function": {"name": name, "arguments": json.dumps(arguments)},
-    }
-
-
-def tools_turn(*calls, content: str = "", usage=None, finish_reason=None) -> AgentTurn:
-    return AgentTurn(
-        content,
-        tuple(calls),
-        {"role": "assistant", "content": content, "tool_calls": list(calls)},
-        usage or {"prompt_tokens": 100, "cached_tokens": 100, "total_tokens": 110},
-        finish_reason,
-        "Provider-A",
-    )
-
-
-def final_turn(text: str = "done", usage=None) -> AgentTurn:
-    return AgentTurn(
-        text,
-        (),
-        {"role": "assistant", "content": text},
-        usage or {"prompt_tokens": 100, "total_tokens": 110},
-        "stop",
-        "Provider-A",
-    )
-
-
-def make_request(**overrides) -> AgentRunRequest:
-    values = {
-        "model": "openai/test-model",
-        "messages": ({"role": "user", "content": "do the task"},),
-        "mode": "agent",
-        "workspace_id": "workspace",
-        "approval_policy": "auto",
-        "session_id": "session-1",
-        "context_limit_tokens": 400_000,
-    }
-    values.update(overrides)
-    return AgentRunRequest(**values)
-
-
-def run(
-    monkeypatch,
-    turns,
-    *,
-    executor=None,
-    request=None,
-    runtime=None,
-    events=None,
-    usage_from_payload=False,
-    **run_kwargs,
-):
-    provider = Provider(turns, usage_from_payload=usage_from_payload)
-    monkeypatch.setattr(turns_module, "agent_turn", provider)
-    monkeypatch.setattr("server.agent.turns.RETRY_BASE_DELAY", 0.0)
-    events = [] if events is None else events
-    saved: dict = {}
-
-    async def append(_run_id, event_type, payload):
-        events.append((event_type, payload))
-
-    def snapshot_saver(run_id, request_dict, messages, visible, budget, safe):
-        saved["snapshot"] = (request_dict, [dict(m) for m in messages], visible, budget, safe)
-
-    runtime = runtime or AgentRuntime(
-        executor or ScriptedExecutor(), AllowApprovals(), append, snapshot_saver=snapshot_saver
-    )
-    runtime.append = append
-    runtime.snapshot_saver = snapshot_saver
-    asyncio.run(runtime.run("run-1", request or make_request(), "key", **run_kwargs))
-    return provider, events, saved, runtime
-
-
-def kinds(events) -> list[str]:
-    return [kind for kind, _payload in events]
-
-
-def tool_contents(payload: dict) -> list[str]:
-    return [m["content"] for m in payload["messages"] if m["role"] == "tool"]
-
+from tests.unit.gateway.agent_fakes import (
+    AllowApprovals,
+    Provider,
+    ScriptedExecutor,
+    call,
+    final_turn,
+    kinds,
+    make_request,
+    of_kind,
+    run,
+    tool_contents,
+    tools_turn,
+)
 
 # -- 0.1 per-result bounds ----------------------------------------------------------------
 
@@ -302,7 +76,7 @@ def test_each_result_is_bounded_by_its_tool_cap_and_journaled(monkeypatch) -> No
     )
     result = tool_contents(provider.payloads[-1])[0]
     assert len(result.encode()) <= 24_000
-    bounded = [payload for kind, payload in events if kind == "tool.result_bounded"]
+    bounded = of_kind(events, "tool.result_bounded")
     assert bounded and bounded[0]["tool"] == "status"
     assert bounded[0]["original_bytes"] > 24_000 and bounded[0]["cap_bytes"] == 24_000
 
@@ -427,7 +201,7 @@ def test_turn_usage_and_unexpected_misses_are_journaled(monkeypatch) -> None:
     )
     third = final_turn(usage={"prompt_tokens": 12_000, "cached_tokens": 2_000, "cost": 0.01})
     _provider, events, _saved, _runtime = run(monkeypatch, [first, second, third])
-    turns = [payload for kind, payload in events if kind == "usage.turn"]
+    turns = of_kind(events, "usage.turn")
     assert [item["miss_cause"] for item in turns] == ["first_turn", None, "unexpected"]
     assert turns[0]["provider"] == "Provider-A"
     assert kinds(events).count("cache.unexpected_miss") == 1
@@ -584,7 +358,7 @@ def test_compaction_happens_only_at_the_high_water_mark_and_keeps_tool_pairs(
         executor=ScriptedExecutor(read_bytes=6_000),
         request=make_request(context_limit_tokens=32_000),
     )
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert len(compactions) == 1 and compactions[0]["method"] == "summary"
     journal = compactions[0]
     assert journal["high_water_tokens"] == 16_000  # the request-derived mark
@@ -620,7 +394,7 @@ def test_a_failed_summary_turn_falls_back_to_deterministic_compaction(monkeypatc
         executor=ScriptedExecutor(read_bytes=6_000),
         request=make_request(context_limit_tokens=32_000),
     )
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert compactions and compactions[0]["method"] == "deterministic"
     assert kinds(events)[-1] == "run.completed"
 
@@ -736,7 +510,7 @@ def test_a_rejected_effort_steps_down_once_and_holds_for_the_run(monkeypatch) ->
         {"effort": "xhigh"},
         {"effort": "xhigh"},
     ]
-    clamps = [payload for kind, payload in events if kind == "reasoning.effort_clamped"]
+    clamps = of_kind(events, "reasoning.effort_clamped")
     assert clamps == [
         {"requested": "max", "sent": "xhigh", "selection": "extra_high", "message": message}
     ]
@@ -793,15 +567,15 @@ def test_a_saved_threshold_changes_where_an_agent_run_compacts(monkeypatch) -> N
         executor=ScriptedExecutor(read_bytes=6_000),
         request=make_request(context_limit_tokens=32_000, compaction_threshold_tokens=10_000),
     )
-    started = [payload for kind, payload in events if kind == "run.started"]
+    started = of_kind(events, "run.started")
     assert started[0]["compaction_threshold_tokens"] == 10_000
     # The effective mark is journaled once the session layout exists.
-    high_water = [payload for kind, payload in events if kind == "context.high_water"]
+    high_water = of_kind(events, "context.high_water")
     assert high_water[0]["requested_tokens"] == 10_000
     assert high_water[0]["effective_tokens"] == 10_000
     assert high_water[0]["binding"] == "requested"
     assert high_water[0]["trigger_tokens"] == 9_000
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert len(compactions) == 1
     assert compactions[0]["high_water_tokens"] == 10_000
     assert compactions[0]["tokens_before"] >= compactions[0]["trigger_tokens"] == 9_000
@@ -828,14 +602,14 @@ def test_a_5_percent_threshold_compacts_before_the_next_ordinary_call(monkeypatc
         ),
         usage_from_payload=True,
     )
-    marks = [payload for kind, payload in events if kind == "context.high_water"]
+    marks = of_kind(events, "context.high_water")
     assert marks[0]["requested_tokens"] == 10_000
     effective = marks[0]["effective_tokens"]
     trigger = marks[0]["trigger_tokens"]
     assert effective == marks[0]["floor_tokens"] > 10_000  # raised to the fixed-context floor
     assert marks[0]["binding"] == "prefix"
     assert trigger == effective - compaction_module.COMPACTION_REQUEST_RESERVE_TOKENS
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert compactions, kinds(events)
     assert compactions[0]["effective_high_water_tokens"] == effective
     assert compactions[0]["trigger_tokens"] == trigger
@@ -869,7 +643,7 @@ def test_the_previous_actual_prompt_is_a_lower_bound_for_the_next_check(monkeypa
         executor=ScriptedExecutor(read_bytes=1_000),
         request=make_request(context_limit_tokens=160_000, compaction_threshold_tokens=50_000),
     )
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert len(compactions) == 1, kinds(events)
     # The local estimate of that prompt was a few thousand tokens; the provider's own count is
     # what triggered the compaction.
@@ -888,7 +662,7 @@ def test_a_window_that_cannot_hold_the_fixed_context_fails_closed(monkeypatch) -
         request=make_request(context_limit_tokens=20_000),
     )
     assert provider.payloads == []  # no provider call was made
-    failed = [payload for kind, payload in events if kind == "run.failed"]
+    failed = of_kind(events, "run.failed")
     assert failed and failed[0]["code"] == "context.floor_too_large"
     assert "fixed session context does not fit" in failed[0]["message"]
     assert "prompt budget 20,000 tokens" in failed[0]["message"]
@@ -930,8 +704,8 @@ def test_a_fixed_prefix_above_the_requested_mark_compacts_once(monkeypatch) -> N
             workspace_config={"instructions": "x" * 32_000},
         ),
     )
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
-    floors = [payload for kind, payload in events if kind == "context.compaction_floor"]
+    compactions = of_kind(events, "context.compacted")
+    floors = of_kind(events, "context.compaction_floor")
     assert len(compactions) == 1, compactions
     assert len(floors) == 1, floors
     assert compactions[0]["high_water_tokens"] == 5_000

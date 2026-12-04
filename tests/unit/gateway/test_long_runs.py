@@ -18,13 +18,14 @@ from server.agent.runtime import AgentRuntime
 from server.config import GatewayConfig
 from server.openrouter.agent import tool_schemas
 from server.service import GatewayService
-from tests.unit.gateway.test_harness_loop import (
+from tests.unit.gateway.agent_fakes import (
     AllowApprovals,
     ScriptedExecutor,
     call,
     final_turn,
     kinds,
     make_request,
+    of_kind,
     run,
     tool_contents,
     tools_turn,
@@ -147,7 +148,7 @@ def test_update_plan_is_gateway_local_journaled_and_saved_per_session(monkeypatc
     )
     assert executor.requests == []  # never reaches the executor
     assert "approval.required" not in kinds(events)
-    updates = [payload for kind, payload in events if kind == "plan.updated"]
+    updates = of_kind(events, "plan.updated")
     assert [item["summary"] for item in updates] == ["plan: 0/2 done", "plan: 1/2 done"]
     assert tool_contents(provider.payloads[-1])[-2:] == ["plan: 0/2 done", "plan: 1/2 done"]
     assert saved["session-1"]["steps"][0] == {"id": "1", "title": "Inspect", "status": "done"}
@@ -266,7 +267,7 @@ def test_a_warning_note_is_added_once_at_85_percent(monkeypatch) -> None:
         request=request,
         budget_state=budget_state,
     )
-    notes = [payload for kind, payload in events if kind == "loop.note"]
+    notes = of_kind(events, "loop.note")
     assert notes == [{"kind": "budget_warning", "budget": "iteration", "percent": 85}]
     warned = [
         item
@@ -466,7 +467,7 @@ def test_wall_time_reserve_funds_the_summary(monkeypatch) -> None:
 
     turns = [tools_turn(call("a", "read", {"path": "a.py"})), final_turn("Summary.")]
     from server.agent import turns as turns_module
-    from tests.unit.gateway.test_harness_loop import Provider
+    from tests.unit.gateway.agent_fakes import Provider
 
     provider = Provider(turns)
     provider.on_call = advance
@@ -488,7 +489,7 @@ def test_a_bash_call_with_under_a_second_left_winds_the_run_down(monkeypatch) ->
     # No summary reserve, so the turn reaches its bash call with half a second left.
     monkeypatch.setattr(budgets_module.RunBudget, "reserve_seconds", property(lambda _: 0.0))
     from server.agent import turns as turns_module
-    from tests.unit.gateway.test_harness_loop import Provider
+    from tests.unit.gateway.agent_fakes import Provider
 
     def advance(count: int) -> None:
         if count == 1:
@@ -562,13 +563,13 @@ def test_a_large_window_run_compacts_at_the_working_set_and_keeps_going(monkeypa
         executor=ScriptedExecutor(read_bytes=32_000),
         request=make_request(context_limit_tokens=320_000),
     )
-    inspections = [payload for kind, payload in events if kind == "context.inspected"]
+    inspections = of_kind(events, "context.inspected")
     assert [item["high_water_tokens"] for item in inspections] == [150_000]
-    marks = [payload for kind, payload in events if kind == "context.high_water"]
+    marks = of_kind(events, "context.high_water")
     assert marks[0]["requested_tokens"] == 150_000
     assert marks[0]["effective_tokens"] == 150_000
     assert marks[0]["trigger_tokens"] == 149_000
-    compactions = [payload for kind, payload in events if kind == "context.compacted"]
+    compactions = of_kind(events, "context.compacted")
     assert len(compactions) == 1
     journal = compactions[0]
     assert journal["high_water_tokens"] == 150_000

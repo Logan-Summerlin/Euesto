@@ -20,12 +20,13 @@ from server.agent.web import (
 from shared.permissions import PermissionDecision
 from shared.secret_scan import find_secrets, redact_secrets
 from shared.tools import ToolResult, mode_tools
-from tests.unit.gateway.test_harness_loop import (
+from tests.unit.gateway.agent_fakes import (
     ScriptedExecutor,
     call,
     final_turn,
     kinds,
     make_request,
+    of_kind,
     run,
     tool_contents,
     tools_turn,
@@ -135,7 +136,7 @@ def test_secrets_are_redacted_before_the_result_reaches_the_provider(monkeypatch
     assert "[REDACTED:github_token]" in sent
     assert all(secret not in body.decode() for body in provider.bodies)
     assert all(secret not in json.dumps(message) for message in saved["snapshot"][1])
-    redacted = [payload for kind, payload in events if kind == "secret.redacted"]
+    redacted = of_kind(events, "secret.redacted")
     assert redacted == [{"request_id": "r", "tool": "read", "kinds": {"github_token": 1}}]
     assert secret not in json.dumps(redacted)
 
@@ -186,7 +187,7 @@ def test_investigation_results_are_redacted(monkeypatch) -> None:
     secret = FAKE_SECRETS["github_token"]
     assert all(secret not in json.dumps(messages) for messages in nested)
     assert "[REDACTED:github_token]" in json.dumps(nested[-1])
-    redacted = [payload for kind, payload in events if kind == "secret.redacted"]
+    redacted = of_kind(events, "secret.redacted")
     assert redacted and redacted[0]["kinds"] == {"github_token": 1}
 
 
@@ -417,7 +418,7 @@ def test_allowlisted_fetches_run_without_asking_and_never_reach_the_executor(
     fetched, searched = tool_contents(provider.payloads[-1])
     assert fetched.startswith(UNTRUSTED_LABEL) and "page text" in fetched
     assert searched.startswith(UNTRUSTED_LABEL) and "<https://docs.python.org/>" in searched
-    requested = [payload for kind, payload in events if kind == "web.requested"]
+    requested = of_kind(events, "web.requested")
     assert {item["tool"] for item in requested} == {"fetch_url", "web_search"}
     assert {tool["function"]["name"] for tool in provider.payloads[0]["tools"]} >= {
         "web_search",
@@ -437,7 +438,7 @@ def test_other_urls_ask_every_time_even_under_auto(monkeypatch) -> None:
     )
     assert approvals.asked == 2
     assert web.fetched == [(url, url), (url, url)]
-    asked = [payload for kind, payload in events if kind == "approval.required"]
+    asked = of_kind(events, "approval.required")
     assert asked[0]["kind"] == "url" and asked[0]["url"] == url
     assert asked[0]["available_decisions"] == ["deny", "allow_once"]
 
