@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–2 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–3 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -109,6 +109,12 @@ Delete each item after re-grepping it. Items referenced only from tests are dele
 - the one-line pass-throughs in `storage.py:719-725` and `markdown_renderer.py:38`
 
 ## Phase 3: Remove duplication within each layer
+
+**Done**, with these differences from the text below:
+
+- The one declared-checks parser is `shared.policy.declared_checks`, since the session facts read it as well as the service.
+- The audit helper is `ComposeSession.collect_audit`, next to `ComposeSession.run`.
+- Two changes fix behaviour that only showed in unusual paths, each with a test. `OutputBuffer.from_wire` keeps the text of a runner reply that is marked truncated but fits the limit; the old code kept only the marker. `track()` releases a worker only if it is still the tracked one, so a stopped runtime worker can no longer clear or delete its successor.
 
 ### 3.1 Gateway and shared (`server/`, `shared/`)
 
