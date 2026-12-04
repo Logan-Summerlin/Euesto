@@ -120,8 +120,8 @@ def test_agent_events_map_the_final_model_delta_and_completion() -> None:
     delta = _map_event(envelope(10, "model.delta", {"text": "Task complete."}), run_id="run-1")
     completed = _map_event(envelope(11, "run.completed", {"iterations": 1}), run_id="run-1")
 
-    assert delta is not None and (delta.text, delta.done) == ("Task complete.", False)
-    assert completed is not None and completed.done is True
+    assert delta is not None and delta.text == "Task complete."
+    assert completed is not None and (completed.text, completed.run_id) == ("", "run-1")
 
 
 def test_steering_rebase_publication_and_notice_requests(monkeypatch) -> None:

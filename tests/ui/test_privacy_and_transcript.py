@@ -85,7 +85,7 @@ def test_qml_transcript_keeps_fifteen_tool_calls_inside_one_assistant_turn() -> 
         [_message(1, "user"), _message(2, "assistant", 1)], activities
     )
 
-    assert [item["kind"] for item in transcript] == ["user", "assistant"]
+    assert [item["role"] for item in transcript] == ["user", "assistant"]
     assistant = transcript[1]
     assert len(assistant["activity"]) == 15
     assert {item["title"].split(" · ", 1)[0] for item in assistant["activity"]} == {"read_file"}

@@ -33,7 +33,6 @@ RUNTIME_LABELS = {
 }
 HEALTH_LABELS = {
     HealthState.READY: "Gateway: ready",
-    HealthState.STARTING: "Gateway: starting",
     HealthState.DEGRADED: "Gateway: degraded",
     HealthState.INCOMPATIBLE: "Gateway: incompatible",
     HealthState.DISCONNECTED: "Gateway: offline",

@@ -91,20 +91,15 @@ class RunMeter:
         return " · ".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
-        rate = self.cache_hit_rate
+        """The keys the composer's meter reads."""
         return {
             "text": self.text(),
-            "cost": self.cost,
-            "cacheHitRate": -1.0 if rate is None else rate,
-            "contextTokens": self.context_tokens or 0,
             "workingSetTokens": self.working_set_tokens or 0,
             "contextFraction": (
                 min(1.0, (self.context_tokens or 0) / self.working_set_tokens)
                 if self.working_set_tokens
                 else 0.0
             ),
-            "toolCalls": self.tool_calls,
-            "elapsedSeconds": self.elapsed_seconds,
         }
 
 

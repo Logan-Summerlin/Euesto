@@ -108,13 +108,13 @@ class Storage:
             """,
             parameters,
         ).fetchall()
-        return [self._conversation_from_row(row) for row in rows]
+        return [Conversation(**dict(row)) for row in rows]
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         row = self._connection.execute(
             "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
         ).fetchone()
-        return self._conversation_from_row(row) if row else None
+        return Conversation(**dict(row)) if row else None
 
     def update_conversation(
         self,
@@ -218,7 +218,7 @@ class Storage:
         row = self._connection.execute(
             "SELECT * FROM messages WHERE id = ?", (message_id,)
         ).fetchone()
-        return self._message_from_row(row) if row else None
+        return Message(**dict(row)) if row else None
 
     def list_messages(self, conversation_id: str) -> list[Message]:
         """Return the active root-to-leaf branch for display and model context."""
@@ -251,7 +251,7 @@ class Storage:
             "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id",
             (conversation_id,),
         ).fetchall()
-        return [self._message_from_row(row) for row in rows]
+        return [Message(**dict(row)) for row in rows]
 
     def set_active_leaf(self, conversation_id: str, message_id: int | None) -> None:
         if message_id is not None:
@@ -295,7 +295,7 @@ class Storage:
             """,
             parameters,
         ).fetchall()
-        return [self._message_from_row(row) for row in rows]
+        return [Message(**dict(row)) for row in rows]
 
     def activate_branch_from(self, message_id: int) -> int:
         message = self.get_message(message_id)
@@ -715,14 +715,6 @@ class Storage:
             "reasoning_tokens": int(row[3]),
             "cost": float(row[4]),
         }
-
-    @staticmethod
-    def _conversation_from_row(row: sqlite3.Row) -> Conversation:
-        return Conversation(**dict(row))
-
-    @staticmethod
-    def _message_from_row(row: sqlite3.Row) -> Message:
-        return Message(**dict(row))
 
     def _search_message_conversation_ids(self, query: str) -> list[str]:
         try:

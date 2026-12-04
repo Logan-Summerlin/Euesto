@@ -207,8 +207,8 @@ def test_runtime_health_labels_and_catalog_refresh_only_when_healthy(
     workspace = tmp_path / "projects" / "demo"
     workspace.mkdir(parents=True)
     runtime = _runtime(host, storage)
-    runtime.apply_health(HealthResult(HealthState.STARTING, "starting"))
-    assert runtime.gateway_text == "Gateway: starting" and refreshes == []
+    runtime.apply_health(HealthResult(HealthState.INCOMPATIBLE, "incompatible"))
+    assert runtime.gateway_text == "Gateway: incompatible" and refreshes == []
     runtime.workspace_path = str(workspace)
     runtime.apply_health(
         HealthResult(HealthState.READY, "ok", _status(workspace, executor_status="starting"))
@@ -466,10 +466,10 @@ def test_transcript_shows_live_activity_only_while_generating(host, storage) -> 
     }
     host.generation.live_events = [live]
     history.refresh_transcript()
-    assert [item["kind"] for item in history.transcript] == ["user"]
+    assert [item["role"] for item in history.transcript] == ["user"]
     host.generation.running = True
     history.refresh_transcript()
-    assert [item["kind"] for item in history.transcript][-1] == "assistant"
+    assert [item["role"] for item in history.transcript][-1] == "assistant"
     assert history.transcript_model.rowCount() == len(history.transcript)
 
 

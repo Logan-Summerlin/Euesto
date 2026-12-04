@@ -30,13 +30,12 @@ def render_markdown(source: str) -> str:
         extensions=["fenced_code", "tables", "sane_lists", "nl2br"],
         output_format="html",
     )
-    safe = bleach.clean(
+    # Shared styling is supplied by the QML transcript; avoid a per-message
+    # document stylesheet, which creates unnecessary rich-text/font variation.
+    return bleach.clean(
         rendered,
         tags=ALLOWED_TAGS,
         attributes={"a": ["href", "title"]},
         protocols={"http", "https", "mailto"},
         strip=True,
     )
-    # Shared styling is supplied by the QML transcript; avoid a per-message
-    # document stylesheet, which creates unnecessary rich-text/font variation.
-    return safe

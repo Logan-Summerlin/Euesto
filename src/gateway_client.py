@@ -64,7 +64,6 @@ class GatewayStreamEvent:
     model_id: str | None = None
     provider_id: str | None = None
     finish_reason: str | None = None
-    done: bool = False
     run_id: str | None = None
 
 
@@ -103,11 +102,9 @@ class GatewayClient:
     def configure_openrouter_key(self, api_key: str) -> None:
         self._send("PUT", "/v1/session/openrouter-key", json={"api_key": api_key})
 
-    def fetch_models(self, *, refresh: bool = False) -> tuple[list[dict[str, Any]], str]:
-        if refresh:
-            response = self._send("POST", "/v1/models/refresh", timeout=30.0, json={})
-        else:
-            response = self._send("GET", "/v1/models", timeout=30.0)
+    def fetch_models(self) -> tuple[list[dict[str, Any]], str]:
+        """Refresh the gateway's model catalog and return it with its fetch time."""
+        response = self._send("POST", "/v1/models/refresh", timeout=30.0, json={})
         data = response.json()
         models = data.get("data") if isinstance(data, dict) else None
         fetched_at = data.get("fetched_at") if isinstance(data, dict) else None
@@ -197,13 +194,10 @@ class GatewayClient:
         except (TypeError, ValueError) as exc:
             raise _invalid_staging(f"Gateway returned an invalid publication: {exc}") from exc
 
-    def review_staging(self, workspace_id: str, cursor: str | None = None) -> dict[str, Any]:
+    def review_staging(self, workspace_id: str) -> dict[str, Any]:
         """Staged changes with per-file diffs, the fingerprint, and declared check results."""
         response = self._send(
-            "POST",
-            f"/v1/workspaces/{workspace_id}/staging/review",
-            timeout=60.0,
-            json={"cursor": cursor} if cursor else {},
+            "POST", f"/v1/workspaces/{workspace_id}/staging/review", timeout=60.0, json={}
         )
         return _staging_object(response, "Gateway returned an invalid staging review.")
 
@@ -570,7 +564,6 @@ def _map_event(event: EventEnvelope, *, run_id: str | None = None) -> GatewayStr
             model_id=optional_string(payload.get("actual_model")),
             provider_id=optional_string(payload.get("provider")),
             finish_reason=optional_string(payload.get("finish_reason")),
-            done=event.type == "model.completed",
         )
     if event.type in {"model.failed", "run.failed"}:
         raise GatewayError(
@@ -579,7 +572,7 @@ def _map_event(event: EventEnvelope, *, run_id: str | None = None) -> GatewayStr
             retryable=bool(payload.get("retryable")),
         )
     if event.type in {"run.cancelled", "run.completed"}:
-        return GatewayStreamEvent(done=True, run_id=run_id)
+        return GatewayStreamEvent(run_id=run_id)
     return None
 
 

@@ -72,7 +72,8 @@ def test_legacy_activity_remains_visible_without_a_run_row() -> None:
         ],
     )
     transcript = assemble_transcript([_message(1, "user")], activities)
-    assert transcript[0]["key"] == "legacy-activity" and transcript[0]["legacy"] is True
+    assert transcript[0]["key"] == "legacy-activity" and transcript[0]["role"] == "activity"
+    assert "legacy activity" in transcript[0]["activitySummary"]
     assert [row["key"] for row in transcript[0]["activity"]] == ["old:1"]
 
 

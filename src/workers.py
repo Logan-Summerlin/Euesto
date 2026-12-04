@@ -39,7 +39,7 @@ class CatalogWorker(QThread):
 
     def run(self) -> None:
         try:
-            raw_models, fetched_at = self.gateway.fetch_models(refresh=True)
+            raw_models, fetched_at = self.gateway.fetch_models()
             models = [ModelOption.from_json(item) for item in raw_models]
             self.complete.emit({"models": models, "fetched_at": fetched_at})
         except EXPECTED_ERRORS as exc:

@@ -149,9 +149,7 @@ def assemble_transcript(
 
     transcript: list[dict[str, Any]] = []
     if legacy:
-        transcript.append(
-            _item("legacy-activity", "activity", legacy, legacy_summary=True, legacy=True)
-        )
+        transcript.append(_item("legacy-activity", "activity", legacy, legacy_summary=True))
     for message in branch:
         if message.id is None:
             continue
@@ -163,9 +161,7 @@ def assemble_transcript(
                 message.role,
                 activity.events if activity else (),
                 message_id=message.id,
-                parent_id=message.parent_message_id,
                 content=message.content,
-                model=message.model_id or "",
                 metadata=_message_metadata(message),
             )
         )
@@ -176,7 +172,6 @@ def assemble_transcript(
                 "stream",
                 "assistant",
                 live,
-                parent_id=branch[-1].id if branch else None,
                 content=live_text,
                 metadata="Generating…",
                 streaming=True,
@@ -187,33 +182,26 @@ def assemble_transcript(
 
 def _item(
     key: str,
-    kind: str,
+    role: str,
     events: Iterable[dict[str, object]],
     *,
     message_id: int | None = None,
-    parent_id: int | None = None,
     content: str = "",
-    model: str = "",
     metadata: str = "",
     streaming: bool = False,
-    legacy: bool = False,
     legacy_summary: bool = False,
 ) -> dict[str, Any]:
     events = list(events)
     return {
         "key": key,
         "messageId": message_id,
-        "parentMessageId": parent_id,
-        "kind": kind,
-        "role": kind,
+        "role": role,
         "content": content,
-        "model": model,
         "metadata": metadata,
         "activity": _activity_items(events),
         "activitySummary": _activity_summary(events, legacy=legacy_summary),
         "activityExpanded": any(event.get("type") in ATTENTION_EVENT_TYPES for event in events),
         "streaming": streaming,
-        "legacy": legacy,
     }
 
 
@@ -264,8 +252,6 @@ def _activity_items(events: list[dict[str, object]]) -> list[dict[str, Any]]:
             {
                 "key": f"{event.get('run_id', '')}:{event.get('event_id', '')}",
                 "title": title,
-                "eventType": event_type,
-                "rollback": event_type == "mutation.rollback",
                 "attention": attention,
                 "narration": event_type in TEXT_EVENT_TYPES,
             }
