@@ -31,18 +31,17 @@ PLAN_READ_TOOLS = frozenset({"read", "grep", "find", "ls"})
 # Every tool offered to a Plan run: the workspace reads plus the two gateway tools that
 # never mutate the workspace.
 PLAN_TOOLS = PLAN_READ_TOOLS | {"investigate_repository", "update_plan"}
-# The nested investigation loop: Plan's reads plus staged-change review.
-INVESTIGATION_TOOLS = PLAN_READ_TOOLS | {"status"}
-# Tools a plan-mode request may carry to the executor: Plan's reads, and status for the
-# investigation loop's staged-change review. Neither changes anything.
-PLAN_EXECUTOR_TOOLS = INVESTIGATION_TOOLS
+# The read-only executor tools: Plan's reads plus staged-change review. A plan-mode request may
+# carry them to the executor, the nested investigation loop offers them, and a turn may run
+# consecutive calls to them concurrently. (Investigation is read-only too, but it drives a
+# nested model loop against the shared parent budget, so it stays serialized.)
+PLAN_EXECUTOR_TOOLS = PLAN_READ_TOOLS | {"status"}
+INVESTIGATION_TOOLS = PARALLEL_SAFE_TOOLS = PLAN_EXECUTOR_TOOLS
+# Every tool a plan-mode request may name.
+PLAN_REQUEST_TOOLS = PLAN_TOOLS | PLAN_EXECUTOR_TOOLS
 # Read-only tools: never prompt (fetch_url prompts only for URLs off its allowlist).
-READ_TOOLS = PLAN_TOOLS | {"status"} | WEB_TOOLS
+READ_TOOLS = PLAN_REQUEST_TOOLS | WEB_TOOLS
 MUTATION_TOOLS = frozenset({"write", "edit", "apply_patch", "bash"})
-# Independent, side-effect-free executor calls that a turn may run concurrently. Investigation
-# is read-only too, but it drives a nested model loop against the shared parent budget, so it
-# stays serialized with the mutations.
-PARALLEL_SAFE_TOOLS = PLAN_READ_TOOLS | {"status"}
 
 
 def mode_tools(mode: str, *, web: bool = False) -> frozenset[str]:
@@ -117,7 +116,7 @@ class ToolRequest:
             raise ValueError(f"Unknown tool: {self.tool}")
         if self.mode not in {"plan", "agent"}:
             raise ValueError("Executor tools require Plan or Agent mode")
-        if self.mode == "plan" and self.tool not in PLAN_TOOLS | PLAN_EXECUTOR_TOOLS:
+        if self.mode == "plan" and self.tool not in PLAN_REQUEST_TOOLS:
             raise ValueError("Plan mode only permits read-only tools")
         if tool_argument_bytes(self.arguments) > MAX_TOOL_ARGUMENT_BYTES:
             raise ValueError("Tool arguments are too large")

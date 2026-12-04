@@ -15,8 +15,7 @@ from shared.responses import GatewayStatus
 from shared.tools import (
     EXECUTOR_TOOLS,
     MUTATION_TOOLS,
-    PLAN_EXECUTOR_TOOLS,
-    PLAN_TOOLS,
+    PLAN_REQUEST_TOOLS,
     PublicationReceipt,
     PublishManifest,
 )
@@ -129,9 +128,7 @@ class GatewayService:
             {
                 "name": name,
                 "kind": "workspace_tool",
-                "modes": ["plan", "agent"]
-                if name in PLAN_TOOLS | PLAN_EXECUTOR_TOOLS
-                else ["agent"],
+                "modes": ["plan", "agent"] if name in PLAN_REQUEST_TOOLS else ["agent"],
                 "requires_approval": name in MUTATION_TOOLS,
                 "custom": False,
             }
