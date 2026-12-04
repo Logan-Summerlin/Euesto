@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–1 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–2 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -67,6 +67,8 @@ The goal is a smaller, more consistent and easier-to-maintain codebase that does
 5. Make `remove_staged_session` (`src/runtime_manager.py:566`) write atomically through the same temp-file and `os.replace` helper as `record_staged_session`.
 
 ## Phase 2: Dead code (zero behaviour change)
+
+**Done**, apart from `tool_calls.parse_arguments`, which goes with item I1 in 3.1.
 
 Delete each item after re-grepping it. Items referenced only from tests are deleted together with those test lines.
 
