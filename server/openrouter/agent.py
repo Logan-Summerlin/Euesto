@@ -28,7 +28,13 @@ from shared.investigation import MAX_INSPECTED_PATH_CHARS, MAX_INSPECTED_PATHS
 from shared.requests import reasoning_payload_effort
 from shared.tools import mode_tools
 
-from .client import APP_TITLE, OPENROUTER_URL, normalize_usage, provider_routing
+from .client import (
+    JSON_BODY,
+    OPENROUTER_URL,
+    normalize_usage,
+    openrouter_headers,
+    provider_routing,
+)
 from .errors import REASONING_EFFORT_REJECTED, ProviderError
 
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429})
@@ -429,12 +435,7 @@ async def agent_turn(
         max_tokens=max_tokens,
         reasoning_effort=reasoning_effort,
     )
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-        "Accept": "text/event-stream",
-        "X-Title": APP_TITLE,
-    }
+    headers = openrouter_headers(api_key, JSON_BODY | {"Accept": "text/event-stream"})
     client_options: dict[str, Any] = {
         "timeout": httpx.Timeout(idle_timeout, connect=CONNECT_TIMEOUT_SECONDS),
         "follow_redirects": False,

@@ -16,6 +16,17 @@ from .errors import ProviderError
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 APP_TITLE = "Local OpenRouter Chat"
+JSON_BODY = {"Content-Type": "application/json"}
+
+
+def openrouter_headers(
+    api_key: str | None, extra: dict[str, str] | None = None
+) -> dict[str, str]:
+    """OpenRouter request headers: the app title, the key when there is one, then ``extra``."""
+    headers = {"X-Title": APP_TITLE}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers | (extra or {})
 
 
 @dataclass(slots=True)
@@ -33,11 +44,7 @@ class OpenRouterGatewayClient:
         self, request: ChatRequest, api_key: str, cancel_event: asyncio.Event
     ) -> AsyncIterator[ProviderEvent]:
         payload = build_payload(request)
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "X-Title": APP_TITLE,
-        }
+        headers = openrouter_headers(api_key, JSON_BODY)
         timeout = httpx.Timeout(connect=15.0, read=None, write=30.0, pool=15.0)
         started = time.perf_counter()
         first_token_at: float | None = None

@@ -25,13 +25,14 @@ def tool_message(tool_call_id: str, content: str) -> Message:
     return {"role": "tool", "tool_call_id": tool_call_id, "content": content}
 
 
-def bounded_excerpt(value: object, limit: int) -> str:
+def bounded_excerpt(value: object, limit: int, marker: str = "[bounded result omitted]") -> str:
+    """The head and tail of ``value`` around a visible ``marker`` when it exceeds ``limit``."""
     text = str(value or "")
     if len(text) <= limit:
         return text
     head = max(1, limit // 2)
     tail = max(1, limit // 2 - 40)
-    return text[:head] + "\n… [bounded result omitted] …\n" + text[-tail:]
+    return text[:head] + f"\n… {marker} …\n" + text[-tail:]
 
 
 def bounded_tool_result(name: str, result: ToolResult, remaining: int) -> str:

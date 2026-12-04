@@ -29,9 +29,10 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from server.openrouter.client import (
-    APP_TITLE,
+    JSON_BODY,
     OPENROUTER_URL,
     normalize_usage,
+    openrouter_headers,
     provider_routing,
 )
 
@@ -383,11 +384,7 @@ class WebTools:
             "usage": {"include": True},
             "provider": provider_routing(provider_preferences or {}),
         }
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "X-Title": APP_TITLE,
-        }
+        headers = openrouter_headers(api_key, JSON_BODY)
         try:
             async with self._client(SEARCH_TIMEOUT_SECONDS) as client:
                 response = await client.post(OPENROUTER_URL, headers=headers, json=payload)

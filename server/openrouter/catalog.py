@@ -8,7 +8,7 @@ import httpx
 from server.journal import JournalStore
 from shared.coercion import optional_float, optional_int
 
-from .client import APP_TITLE
+from .client import openrouter_headers
 from .errors import ProviderError
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -54,9 +54,7 @@ class GatewayCatalog:
         return max(0.0, age.total_seconds())
 
     async def _fetch(self, api_key: str | None) -> tuple[list[dict[str, Any]], str]:
-        headers = {"X-Title": APP_TITLE}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+        headers = openrouter_headers(api_key)
         params = {"sort": "intelligence-high-to-low", "limit": 1000}
         try:
             async with httpx.AsyncClient(

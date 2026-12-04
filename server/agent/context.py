@@ -3,6 +3,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .tool_calls import bounded_excerpt
+
+COMPACTED = "compacted"
+
 # The newest messages compaction never bounds or removes.
 KEEP_RECENT_MESSAGES = 4
 
@@ -44,7 +48,10 @@ def compact_agent_context(
             arguments = str(function.get("arguments") or "{}")
             if len(arguments) > 4_000:
                 function["arguments"] = json.dumps(
-                    {"compacted": True, "argument_excerpt": _bounded_excerpt(arguments, 1200)},
+                    {
+                        "compacted": True,
+                        "argument_excerpt": bounded_excerpt(arguments, 1200, COMPACTED),
+                    },
                     ensure_ascii=False,
                     separators=(",", ":"),
                 )
@@ -131,7 +138,7 @@ def compact_agent_context(
         compacted[index] = {
             **item,
             "content": "[Context excerpt] "
-            + _bounded_excerpt(str(item.get("content") or ""), 600),
+            + bounded_excerpt(item.get("content"), 600, COMPACTED),
         }
     return compacted
 
@@ -148,14 +155,14 @@ def _tool_summary(content: str) -> str:
             "ok": bool(payload.get("ok")),
             "error_code": payload.get("error_code"),
             "data": data,
-            "output_excerpt": _bounded_excerpt(output),
+            "output_excerpt": bounded_excerpt(output, 800, COMPACTED),
             "compacted": True,
         }
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     # Plain-text results: the header line names the tool, target, and continuation, so it is
     # kept whole and only the body is excerpted.
     header, _, body = content.partition("\n")
-    return f"{header[:400]}\n[compacted] " + _bounded_excerpt(body)
+    return f"{header[:400]}\n[compacted] " + bounded_excerpt(body, 800, COMPACTED)
 
 
 def _assistant_summary(message: dict[str, Any]) -> str:
@@ -166,10 +173,3 @@ def _assistant_summary(message: dict[str, Any]) -> str:
             names.append(str(function.get("name") or "unknown"))
     content = str(message.get("content") or "")[:240]
     return f"assistant called {', '.join(names) or 'tools'}: {content}"
-
-
-def _bounded_excerpt(value: str, limit: int = 800) -> str:
-    if len(value) <= limit:
-        return value
-    half = limit // 2
-    return value[:half] + "\n… compacted …\n" + value[-half:]
