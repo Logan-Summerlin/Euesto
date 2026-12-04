@@ -4,6 +4,7 @@ import html
 import json
 import re
 from collections.abc import Callable
+from typing import Any
 
 from shared.publication_risk import (
     FLAG_LABELS,
@@ -142,6 +143,68 @@ BASH_COLORS = {
     "variable": "#a66bbe",
     "flag": "#c08a2e",
 }
+
+
+def staged_conflicts(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The open drift conflicts in a staging inspection, for the conflict list in QML."""
+    data = result.get("data") if isinstance(result.get("data"), dict) else {}
+    conflicts = data.get("conflicts") if isinstance(data.get("conflicts"), list) else []
+    return [
+        {"path": str(item["path"])}
+        for item in conflicts
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+    ]
+
+
+def describe_rebase(result: dict[str, Any]) -> str:
+    absorbed = len(result.get("absorbed") or ())
+    resolved = len(result.get("resolved") or ())
+    conflicts = len(result.get("open_conflicts") or ())
+    parts = [f"Rebased staging: {absorbed} host change(s) absorbed"]
+    if resolved:
+        parts.append(f"{resolved} conflict(s) resolved")
+    parts.append(f"{conflicts} conflict(s) open" if conflicts else "no conflicts")
+    return " · ".join(parts)
+
+
+def describe_staged_changes(result: dict[str, Any]) -> str:
+    """Summarize a staging inspection: whether staging differs from the published baseline.
+
+    Inspection reads executor status rather than running a tool, so it reports the staged
+    snapshot's size, not a per-file list; the publication review shows each changed file.
+    """
+    data = result.get("data") if isinstance(result.get("data"), dict) else {}
+    if data.get("unpublished_changes"):
+        state = (
+            "Staging has unpublished changes. Publishing shows each changed file for review; "
+            "discarding resets staging to the workspace."
+        )
+    else:
+        state = "Staging is clean: it matches the workspace baseline."
+    files = int(data.get("file_count") or 0)
+    size = int(data.get("total_bytes") or 0)
+    lines = [state, f"Staged snapshot: {files:,} files, {size:,} bytes."]
+    if data.get("staging_resumed"):
+        lines.append("Staging was resumed from an earlier session with this workspace.")
+    conflicts = staged_conflicts(result)
+    if conflicts:
+        names = ", ".join(item["path"] for item in conflicts[:10])
+        more = f" and {len(conflicts) - 10} more" if len(conflicts) > 10 else ""
+        lines.append(
+            f"{len(conflicts)} file(s) changed both on the host and in staging: {names}{more}. "
+            "They are held back from publication until you keep the staged or take the host version."
+        )
+    return "\n".join(lines)
+
+
+def file_mode(value: object) -> int | None:
+    """A file mode from the status tool's octal text."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    try:
+        return int(str(value), 8) if value is not None else None
+    except ValueError:
+        return None
 
 
 def bash_html(command: str, *, limit: int = 4_000) -> str:

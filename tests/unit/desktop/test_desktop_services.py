@@ -26,6 +26,7 @@ from shared.events import EventEnvelope
 from shared.policy import WorkspacePolicy, parse_policy
 from shared.responses import GatewayStatus
 from shared.tools import PublishManifest, PublishOperation
+from src.approval_display import describe_staged_changes
 from src.desktop import (
     ConversationService,
     GenerationService,
@@ -33,8 +34,9 @@ from src.desktop import (
     SettingsService,
     StagingPublicationService,
 )
+from src.desktop import publication as publication_module
 from src.desktop import runtime as runtime_module
-from src.desktop import staging_publication as staging_module
+from src.desktop import staging as staging_module
 from src.desktop.runtime import HealthResult, HealthState
 from src.gateway_client import GatewayConnection, GatewayError
 from src.storage import Storage
@@ -670,7 +672,7 @@ class FakePublicationWorker:
 @pytest.fixture
 def staging(host, tmp_path: Path, monkeypatch):
     FakePublicationWorker.started = []
-    monkeypatch.setattr(staging_module, "PublicationWorker", FakePublicationWorker)
+    monkeypatch.setattr(publication_module, "PublicationWorker", FakePublicationWorker)
     stopped: list[int] = []
     host.generation.stop_auto = lambda: stopped.append(1)
     host.runtime.workspace_path = str(tmp_path)
@@ -770,10 +772,10 @@ def test_idle_publication_finish_resumes_queued_input(host, staging) -> None:
 
 
 def test_staging_review_describes_the_inspected_state() -> None:
-    dirty = staging_module.describe_staged_changes(
+    dirty = describe_staged_changes(
         {"data": {"unpublished_changes": True, "file_count": 1200, "total_bytes": 4096}}
     )
-    clean = staging_module.describe_staged_changes({"data": {"unpublished_changes": False}})
+    clean = describe_staged_changes({"data": {"unpublished_changes": False}})
 
     assert dirty.startswith("Staging has unpublished changes.")
     assert "1,200 files, 4,096 bytes" in dirty

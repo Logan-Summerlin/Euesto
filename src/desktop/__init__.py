@@ -24,7 +24,7 @@ from .generation import GenerationService
 from .policy import PolicyService
 from .preferences import SettingsService
 from .runtime import RuntimeService
-from .staging_publication import StagingPublicationService
+from .staging import StagingPublicationService
 
 __all__ = [
     "ConversationService",
