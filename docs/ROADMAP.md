@@ -68,6 +68,11 @@ From [the harness validation plan](../archived-doc/harness-validation-plan.md):
 - JUnit result upload from CI;
 - a structural test that the workflows invoke the shared validator and that documented commands match its tier names.
 
+From [the codebase simplification plan](CODEBASE_SIMPLIFICATION_PLAN.md), changes left out because they cannot be checked without what they change:
+
+- restructuring `release.yml`: its publish path runs only on tag builds;
+- YAML anchors for the repeated Compose service settings, and one Node install shared by the runner Dockerfile's `node` and `polyglot` targets: both need `docker compose config` and an image build to verify.
+
 From [the organization plan](../archived-doc/organization-plan.md):
 
 - **Product naming:** choose one canonical product name for user-facing text and record the legacy `LocalOpenRouterChat`/"Local OpenRouter Chat" runtime identifiers (keyring service, export marker, window title, installer and executable names) once. Renaming them needs a migration decision because the keyring service name protects stored secrets.
