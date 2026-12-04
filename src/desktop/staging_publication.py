@@ -93,7 +93,6 @@ class StagingPublicationService(QObject):
                 self.confirm_publication(manifest, token)
         except (TypeError, ValueError) as exc:
             self.host.generation.stop_auto()
-            self.host.stateChanged.emit()
             self.host.errorRequested.emit("Publication blocked", str(exc))
 
     def start_publication(
@@ -152,7 +151,6 @@ class StagingPublicationService(QObject):
         except (BrokerError, OSError, TypeError, ValueError) as exc:
             if auto:
                 self.host.generation.stop_auto()
-                self.host.stateChanged.emit()
             self.host.errorRequested.emit("Publication blocked", str(exc))
 
     def confirm_publication(
@@ -243,7 +241,6 @@ class StagingPublicationService(QObject):
     @Slot(str)
     def _on_publication_failed(self, message: str) -> None:
         self.host.generation.stop_auto()
-        self.host.stateChanged.emit()
         self.host.errorRequested.emit("Publication blocked", message)
         active = self.active_publication
         if active and active[0].batch_count > 1:

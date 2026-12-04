@@ -81,16 +81,8 @@ class GenerationState:
     model: str = ""
     mode: str = "chat"
     run_id: str | None = None
-    stream_chunks: list[str] = field(default_factory=list)
     cancel_requested: bool = False
     pending_inputs: deque[QueuedInput] = field(default_factory=deque)
-
-    @property
-    def stream_text(self) -> str:
-        return "".join(self.stream_chunks)
-
-    def clear_stream(self) -> None:
-        self.stream_chunks.clear()
 
 
 class ConversationController:
@@ -111,18 +103,20 @@ class ConversationController:
             "New conversation", model, DEFAULT_SYSTEM_PROMPT
         )
 
-    def add_user_turn(self, conversation_id: str, text: str, model: str) -> Message:
+    def add_user_turn(
+        self, conversation_id: str, text: str, model: str
+    ) -> tuple[Message, bool]:
+        """Add a user message; the conversation's first one also titles it (``retitled``)."""
         self._require(conversation_id)
+        retitled = not any(
+            item.role == "user" for item in self.storage.list_all_messages(conversation_id)
+        )
         self.storage.update_conversation(conversation_id, model=model)
         self.storage.record_recent_model(model)
         message = self.storage.add_message(conversation_id, "user", text)
-        if not any(
-            item.role == "user"
-            for item in self.storage.list_all_messages(conversation_id)
-            if item.id != message.id
-        ):
+        if retitled:
             self.storage.update_conversation(conversation_id, title=_short_title(text))
-        return message
+        return message, retitled
 
     def fork(self, conversation_id: str) -> Conversation:
         source = self._require(conversation_id)
@@ -238,18 +232,16 @@ class GenerationController:
         if self.state.conversation_id:
             self.storage.save_run_event(self.state.conversation_id, event)
 
-    def append(self, text: str) -> None:
-        self.state.stream_chunks.append(text)
-
     def save_assistant(
         self,
+        content: str,
         usage: dict[str, Any],
         *,
         finish_reason: str | None = None,
         status: str = "completed",
     ) -> int | None:
+        """Save the run's streamed ``content`` as the assistant message, if there is any."""
         state = self.state
-        content = state.stream_text
         if not state.conversation_id or not content:
             return None
         message = self.storage.add_message(

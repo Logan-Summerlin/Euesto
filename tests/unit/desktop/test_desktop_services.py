@@ -598,12 +598,6 @@ def test_streamed_text_is_buffered_and_only_activity_events_refresh_the_transcri
     history.refresh_transcript = lambda **_kwargs: refreshes.append("now")
     history.schedule_transcript_refresh = lambda: refreshes.append("scheduled")
 
-    # Streamed text is buffered for the final message, never pushed into the transcript.
-    generation.on_stream_chunk("partial ")
-    generation.on_stream_chunk("answer")
-    assert generation.controller.state.stream_text == "partial answer"
-    assert refreshes == []
-
     # Deltas and tool output are not persisted; activity events are, and schedule one refresh.
     for event_id, event_type in enumerate(("model.delta", "tool.output", "tool.completed"), 1):
         generation.on_agent_event(
@@ -1308,3 +1302,19 @@ def test_manual_compaction_and_inspection_follow_the_saved_threshold(
     history.inspect_context()
     _title, text = host.infoRequested.calls[-1][:2]
     assert "Effective mark on the last run: 17,000 tokens (prefix)" in text
+
+
+def test_a_failed_run_keeps_its_streamed_text(host, storage, tmp_path: Path) -> None:
+    history = ConversationService(host, storage)
+    history.load()
+    host.history = history
+    generation = _generation(host, storage, tmp_path)
+    generation.controller.begin(history.current_id, None, "model/a", "chat")
+    generation.on_stream_error("partial answer", "boom")
+    [message] = [
+        item
+        for item in storage.list_all_messages(history.current_id)
+        if item.role == "assistant"
+    ]
+    assert (message.content, message.finish_reason) == ("partial answer", "error")
+    assert host.errorRequested.calls[-1] == ("Gateway request failed", "boom")

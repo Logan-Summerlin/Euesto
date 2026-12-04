@@ -95,7 +95,9 @@ class GenerationService(QObject):
         return self.host.runtime.network_mode if self.mode == "agent" else "none"
 
     def stop_auto(self) -> None:
+        """Leave Auto, telling QML."""
         self.auto_mode = False
+        self.host.stateChanged.emit()
 
     def _reset_tiers(self) -> None:
         self.auto_mode = False
@@ -157,7 +159,7 @@ class GenerationService(QObject):
 
     def request_auto_mode(self, enabled: bool) -> None:
         if not enabled:
-            self.auto_mode = False
+            self.stop_auto()
             self.host.set_status("Auto disabled")
             return
         if not self._tier_available("agent_auto"):
@@ -332,11 +334,9 @@ class GenerationService(QObject):
         if credentials is None:
             return
         assert conversation is not None
-        messages = self.storage.list_all_messages(conversation.id)
-        had_user = any(item.role == "user" for item in messages)
         model = history.current_model()
-        message = history.controller.add_user_turn(conversation.id, text, model)
-        if not had_user:
+        message, retitled = history.controller.add_user_turn(conversation.id, text, model)
+        if retitled:
             history.load(conversation.id)
         history.refresh_transcript()
         context = self.storage.list_messages(conversation.id)
@@ -452,7 +452,6 @@ class GenerationService(QObject):
         self.meter = RunMeter()
         self.host.meterChanged.emit()
         worker.runStarted.connect(self.on_run_started)
-        worker.chunk.connect(self.on_stream_chunk)
         worker.complete.connect(self.on_stream_complete)
         worker.failed.connect(self.on_stream_error)
 
@@ -551,7 +550,7 @@ class GenerationService(QObject):
                 auto_authorized=self.auto_mode and self._auto_run(),
             )
         elif event_type == "publication.failed":
-            self.auto_mode = False
+            self.stop_auto()
             self.host.set_status("Agent completed; host publication is unavailable")
         elif event_type == "run.paused":
             self._reset_live()
@@ -629,30 +628,24 @@ class GenerationService(QObject):
         except GatewayError as exc:
             self.host.errorRequested.emit("Approval failed", str(exc))
 
-    @Slot(str)
-    def on_stream_chunk(self, text: str) -> None:
-        self.controller.append(text)
-
-    @Slot(dict, bool)
-    def on_stream_complete(self, usage: dict[str, Any], cancelled: bool) -> None:
+    @Slot(str, dict, bool)
+    def on_stream_complete(self, text: str, usage: dict[str, Any], cancelled: bool) -> None:
         cancelled = cancelled or self.controller.state.cancel_requested
         if cancelled and self._auto_run():
-            self.auto_mode = False
-        if usage.get("run_id") and self.controller.state.run_id is None:
-            self.on_run_started(str(usage["run_id"]))
+            self.stop_auto()
         status = "cancelled" if cancelled else "completed"
-        if self.controller.save_assistant(usage, status=status) is None:
+        if self.controller.save_assistant(text, usage, status=status) is None:
             self.controller.finish_without_message(status)
         self._end_stream(GenerationController.format_usage(usage, cancelled))
         self.host.settingsChanged.emit()
 
-    @Slot(str)
-    def on_stream_error(self, message: str) -> None:
+    @Slot(str, str)
+    def on_stream_error(self, text: str, message: str) -> None:
         if self._auto_run():
-            self.auto_mode = False
+            self.stop_auto()
         usage = self.worker.last_usage if isinstance(self.worker, AgentWorker) else {}
         if (
-            self.controller.save_assistant(usage, finish_reason="error", status="failed")
+            self.controller.save_assistant(text, usage, finish_reason="error", status="failed")
             is None
         ):
             self.controller.finish_without_message("failed", message)
@@ -663,7 +656,6 @@ class GenerationService(QObject):
         return isinstance(self.worker, AgentWorker) and self.worker.auto_approve
 
     def _end_stream(self, status: str) -> None:
-        self.controller.state.clear_stream()
         self.live_events = []
         self._reset_live()
         self.host.set_status(status)

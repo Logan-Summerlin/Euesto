@@ -55,12 +55,12 @@ def stop_thread(worker: Any, grace_ms: int) -> None:
 
 
 class _StreamWorker(QThread):
-    """Consume one gateway stream off the UI thread, emitting its text as a single chunk."""
+    """Consume one gateway stream off the UI thread; its whole text arrives with the outcome:
+    ``complete(text, usage, cancelled)`` or ``failed(text, message)``."""
 
-    chunk = Signal(str)
     runStarted = Signal(str)
-    complete = Signal(dict, bool)
-    failed = Signal(str)
+    complete = Signal(str, dict, bool)
+    failed = Signal(str, str)
 
     def __init__(self, client: GatewayClient):
         super().__init__()
@@ -78,19 +78,11 @@ class _StreamWorker(QThread):
             self._run_id = str(run_id)
             self.runStarted.emit(self._run_id)
 
-    def _flush(self) -> None:
-        if self._chunks:
-            self.chunk.emit("".join(self._chunks))
-
     def _finish(self, result: dict[str, Any]) -> None:
-        if self._run_id:
-            result["run_id"] = self._run_id
-        self._flush()
-        self.complete.emit(result, self.stop_event.is_set())
+        self.complete.emit("".join(self._chunks), result, self.stop_event.is_set())
 
     def _fail(self, message: str) -> None:
-        self._flush()
-        self.failed.emit(message)
+        self.failed.emit("".join(self._chunks), message)
 
 
 class ChatWorker(_StreamWorker):

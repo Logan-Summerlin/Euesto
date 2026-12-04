@@ -223,31 +223,28 @@ def test_agent_worker_delivers_one_answer_and_drops_large_transport_events() -> 
         EventEnvelope(5, "run-1", "usage.updated", "2026-08-09T00:00:04Z", {"tokens": 9}),
     )
     worker = AgentWorker(SimpleNamespace(cancel=lambda: None), lambda _stop: iter(events))
-    chunks: list[str] = []
     desktop_events: list[EventEnvelope] = []
-    completions: list[tuple[dict[str, object], bool]] = []
-    worker.chunk.connect(chunks.append)
+    completions: list[tuple[str, dict[str, object], bool]] = []
     worker.eventReceived.connect(desktop_events.append)
-    worker.complete.connect(lambda usage, cancelled: completions.append((usage, cancelled)))
+    worker.complete.connect(
+        lambda text, usage, cancelled: completions.append((text, usage, cancelled))
+    )
     worker.run()
-    assert chunks == ["hello"]
     # Running usage totals reach the run meter (plan 0.8); large tool output does not.
     assert [event.type for event in desktop_events] == ["tool.requested", "usage.updated"]
-    assert completions == [({"tokens": 9, "run_id": "run-1"}, False)]
+    assert completions == [("hello", {"tokens": 9}, False)]
 
 
-def test_agent_worker_flushes_partial_output_before_reporting_failure() -> None:
+def test_agent_worker_reports_partial_output_with_its_failure() -> None:
     events = (
         EventEnvelope(1, "run-1", "model.delta", "2026-08-09T00:00:00Z", {"text": "partial"}),
         EventEnvelope(2, "run-1", "run.failed", "2026-08-09T00:00:01Z", {"message": "boom"}),
     )
     worker = AgentWorker(SimpleNamespace(cancel=lambda: None), lambda _stop: iter(events))
-    chunks: list[str] = []
-    failures: list[str] = []
-    worker.chunk.connect(chunks.append)
-    worker.failed.connect(failures.append)
+    failures: list[tuple[str, str]] = []
+    worker.failed.connect(lambda text, message: failures.append((text, message)))
     worker.run()
-    assert (chunks, failures, worker.last_usage) == (["partial"], ["boom"], {})
+    assert (failures, worker.last_usage) == ([("partial", "boom")], {})
 
 
 def test_active_local_gateway_token_is_discovered_without_manual_entry(

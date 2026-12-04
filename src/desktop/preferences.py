@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Collection
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -581,10 +582,14 @@ class SettingsService(QObject):
         }
 
     def save_runtime_settings(self, values: dict[str, Any]) -> bool:
-        """Validate and save runner settings; they apply when the runtime next starts."""
+        """Validate and save the QML form's runner settings; they apply when the runtime next
+        starts. The form's camelCase keys become the saved snake_case ones here."""
+        values = {
+            re.sub(r"[A-Z]", r"_\g<0>", key).lower(): value for key, value in values.items()
+        }
         try:
             settings = _runtime_settings(values).validated()
-            retention = int(values.get("retentionDays") or DEFAULT_RETENTION_DAYS)
+            retention = int(values.get("retention_days") or DEFAULT_RETENTION_DAYS)
             if not RETENTION_DAYS_RANGE[0] <= retention <= RETENTION_DAYS_RANGE[1]:
                 raise RuntimeErrorMessage(
                     "Keep staged sessions for 1 to 365 days before offering removal."
@@ -672,20 +677,16 @@ class SettingsService(QObject):
 
 
 def _runtime_settings(values: dict[str, Any]) -> RuntimeSettings:
-    """Runner settings from saved JSON (snake_case) or the QML form (camelCase); zero or an
-    empty value means "derive from Docker's allocation" for CPUs and memory."""
+    """Runner settings from their snake_case fields; zero or an empty value means "derive from
+    Docker's allocation" for CPUs and memory."""
     if not isinstance(values, dict):
         raise TypeError("Runner settings must be an object.")
-
-    def pick(snake: str, camel: str) -> Any:
-        return values.get(snake, values.get(camel))
-
-    cpus = optional_float(pick("cpus", "cpus"))
-    memory = pick("memory_gb", "memoryGb")
-    pids = pick("pids", "pids")
-    depth = pick("git_history_depth", "gitHistoryDepth")
+    cpus = optional_float(values.get("cpus"))
+    memory = values.get("memory_gb")
+    pids = values.get("pids")
+    depth = values.get("git_history_depth")
     return RuntimeSettings(
-        runner_target=str(pick("runner_target", "runnerTarget") or "auto"),
+        runner_target=str(values.get("runner_target") or "auto"),
         cpus=cpus or None,
         memory_gb=_whole(memory) or None,
         pids=DEFAULT_RUNNER_PIDS if pids in (None, "") else _whole(pids),

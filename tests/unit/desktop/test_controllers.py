@@ -14,8 +14,10 @@ def test_conversation_controller_keeps_branch_and_turn_rules_out_of_the_window(
     controller = ConversationController(storage)
     conversation = controller.create_new(None, [])
 
-    user = controller.add_user_turn(conversation.id, "A useful first question", "model/a")
-    assert user.parent_message_id is None
+    user, retitled = controller.add_user_turn(
+        conversation.id, "A useful first question", "model/a"
+    )
+    assert user.parent_message_id is None and retitled
     assert storage.get_conversation(conversation.id).title == "A useful first question"
 
     answer = storage.add_message(conversation.id, "assistant", "First", model_id="model/a")
@@ -42,9 +44,8 @@ def test_generation_controller_persists_compaction_and_assistant_link(tmp_path: 
             created_at="2026-01-01T00:00:00+00:00",
         )
     )
-    controller.append("Answer")
     assistant_id = controller.save_assistant(
-        {"prompt_tokens": 3, "completion_tokens": 2, "actual_model": "model/a"}
+        "Answer", {"prompt_tokens": 3, "completion_tokens": 2, "actual_model": "model/a"}
     )
 
     [run] = [
