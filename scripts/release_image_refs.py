@@ -25,7 +25,7 @@ SCHEMA_IMAGES: dict[int, tuple[str, ...]] = {
     2: ("gateway", "executor", "runners"),
     3: ("gateway", "executor", "egress_proxy", "runners"),
 }
-# The schema version `src/runtime_manager.py` accepts; a newer manifest is not scannable here.
+# The schema version `src/runtime/images.py` accepts; a newer manifest is not scannable here.
 LATEST_SCHEMA = max(SCHEMA_IMAGES)
 RUNNERS_KEY = "runners"
 # A digest-pinned reference: a name, a tag, and the immutable digest the scan must use.

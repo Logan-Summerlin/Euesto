@@ -20,14 +20,16 @@ from runner.setup import (
     setup_environment,
 )
 from shared.policy import DEFAULT_REGISTRY_HOSTS
-from src.runtime_manager import (
-    MAX_AUDIT_ENTRIES,
-    ComposeSession,
+from src.runtime.images import (
     RuntimeErrorMessage,
     RuntimeImages,
     RuntimeSettings,
     RuntimeTarget,
-    RuntimeWorker,
+)
+from src.runtime.manager import RuntimeWorker
+from src.runtime.setup import (
+    MAX_AUDIT_ENTRIES,
+    ComposeSession,
     SetupRequest,
     SetupWorker,
     append_audit,
@@ -226,7 +228,7 @@ def test_the_kept_audit_log_is_deduplicated_and_bounded(tmp_path: Path) -> None:
 
 
 def test_run_docker_streams_lines_and_honours_the_deadline(tmp_path: Path) -> None:
-    from src.runtime_manager import run_docker
+    from src.runtime.docker import run_docker
 
     seen: list[str] = []
     code, text = run_docker(

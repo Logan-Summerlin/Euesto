@@ -8,7 +8,9 @@ import pytest
 from egress.proxy import EgressDenied, EgressPolicy, EgressProxy, evaluate, resolve_public
 from executor.egress import egress_status, proxy_environment
 from executor.tools.bash import BashRunner
-from src.runtime_manager import RuntimeErrorMessage, compose_base_args, egress_overlays
+from src.runtime.docker import compose_base_args
+from src.runtime.images import RuntimeErrorMessage
+from src.runtime.setup import egress_overlays
 
 ROOT = Path(__file__).resolve().parents[3]
 

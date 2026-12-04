@@ -22,14 +22,14 @@ from ..extensions import available_skills
 from ..gateway_client import GatewayClient, GatewayError
 from ..model_catalog import ModelCatalog, agent_capable, model_warnings, price_text
 from ..models import ModelOption, RequestOptions, ServerToolOptions
-from ..runtime_manager import (
+from ..runtime.images import (
     DEFAULT_GIT_HISTORY_DEPTH,
-    DEFAULT_RETENTION_DAYS,
     DEFAULT_RUNNER_PIDS,
     RuntimeErrorMessage,
     RuntimeSettings,
     detect_runner_target,
 )
+from ..runtime.sessions import DEFAULT_RETENTION_DAYS
 from ..settings import app_data_dir, get_api_key, save_api_key
 from ..storage import Storage
 from ..workers import CallWorker, track

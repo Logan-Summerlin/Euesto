@@ -17,7 +17,8 @@ from shared.policy import (
     setup_manifests,
 )
 
-from ..runtime_manager import RuntimeSettings, SetupRequest
+from ..runtime.images import RuntimeSettings
+from ..runtime.setup import SetupRequest
 from ..storage import Storage
 from ..workers import CallWorker, track
 

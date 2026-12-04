@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from src.runtime_manager import (
+from src.runtime.docker import _redact_output, compose_base_args
+from src.runtime.images import (
     DEFAULT_EXECUTOR_IMAGE,
     DEFAULT_GATEWAY_IMAGE,
     RUNNER_TARGETS,
@@ -13,15 +14,11 @@ from src.runtime_manager import (
     RuntimeImages,
     RuntimeSettings,
     RuntimeTarget,
-    _redact_output,
-    compose_base_args,
-    create_session_tokens,
     detect_runner_target,
-    record_staged_session,
-    remove_staged_session,
-    staged_sessions,
     workspace_key,
 )
+from src.runtime.manager import create_session_tokens
+from src.runtime.sessions import record_staged_session, remove_staged_session, staged_sessions
 from src.workspace_broker import canonical_workspace, workspace_id
 
 DIGEST = "sha256:" + "a" * 64
@@ -248,7 +245,7 @@ def test_an_interrupted_staged_session_removal_keeps_the_record_file_whole(
     def interrupted(_source, _target) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("src.runtime_manager.os.replace", interrupted)
+    monkeypatch.setattr("src.runtime.sessions.os.replace", interrupted)
     with pytest.raises(OSError):
         remove_staged_session(lambda _args: "", tmp_path, "aaaaaaaaaaaa", active_key=None)
     assert (tmp_path / "staged-sessions.json").read_text(encoding="utf-8") == before

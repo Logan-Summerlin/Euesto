@@ -19,7 +19,7 @@ from ..gateway_client import (
     GatewayError,
     IncompatibleGatewayError,
 )
-from ..runtime_manager import RuntimeManager, RuntimeResult
+from ..runtime.manager import RuntimeManager, RuntimeResult
 from ..settings import (
     app_data_dir,
     get_gateway_session_token,

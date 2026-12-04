@@ -23,8 +23,8 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 os.environ.setdefault("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
 
 try:
-    from src import runtime_manager
     from src.desktop.runtime import RuntimeService
+    from src.runtime import manager as runtime_manager
 except ImportError:  # pragma: no cover - Qt unavailable: the Qt tests skip themselves
     runtime_manager = None
     RuntimeService = None

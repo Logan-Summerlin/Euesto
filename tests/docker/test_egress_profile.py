@@ -164,7 +164,7 @@ def test_isolated_setup_installs_without_seeing_source_and_the_agent_stays_offli
 ) -> None:
     """Plan 5.1: setup installs a package through the proxy; isolated setup never sees a
     source file; afterwards the agent's runner has the package and still no network."""
-    from src.runtime_manager import setup_mounts
+    from src.runtime.setup import setup_mounts
 
     workspace = Path(os.environ["LOCAL_CHAT_WORKSPACE"])
     (workspace / "requirements.txt").write_text("six\n", encoding="utf-8")

@@ -25,7 +25,7 @@ except ImportError as exc:  # pragma: no cover - Qt unavailable
 from shared.policy import WorkspacePolicy
 from src.desktop.policy import POLICY_DIGEST_KEY, SETUP_DIGEST_KEY, PolicyService
 from src.desktop.preferences import SettingsService
-from src.runtime_manager import RuntimeSettings
+from src.runtime.images import RuntimeSettings
 from src.storage import Storage
 
 REGISTRIES_POLICY = 'version = 1\n[network]\nmode = "registries"\n'
