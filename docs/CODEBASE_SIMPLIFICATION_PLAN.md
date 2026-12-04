@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–5 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–6 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -244,6 +244,12 @@ Delete each item after re-grepping it. Items referenced only from tests are dele
   - Compose YAML anchors and the runner Dockerfile Node dedupe: they need Docker to render and check. Do them only if `docker compose config` and a build are available in the session.
 
 ## Phase 6: Test suite
+
+**Done.** `fast` 1,126 passed (baseline 1,111), `slow` 10, 1,148 collected (baseline 1,137): merges removed duplicates, while the Phase 1 regression tests and the new parametrizations added cases. The differences from the text below:
+
+- The desktop `Recorder` and `FakeHost` live in `tests/unit/desktop/desktop_fakes.py`, beside the gateway's `agent_fakes.py`: they need Qt, and `tests/helpers.py` must import without it. The publication `_manifest`/`FakeBroker` pair disappeared instead of moving, because `test_failures.py` and `test_handoff.py` merged into one file.
+- `FeedbackExecutor` moved to `agent_fakes.py`, because the compaction tests it serves now live in `test_compaction.py`.
+- The gateway half of `executor/test_budget_resources.py` is `gateway/test_run_budget.py`, and the executor half is renamed `test_resource_limits.py`. The workspace snapshot cases went to a new `executor/test_workspace_snapshot.py`, as no executor snapshot test file existed.
 
 - **Shared scaffolding:**
   - `tests/unit/gateway/agent_fakes.py` holds `ScriptedExecutor`, `Provider`, `AllowApprovals`, `call`/`raw_call`/`tools_turn`/`final_turn`, `make_request`, `run` and `of_kind()`. Test modules stop importing each other: `test_long_runs`, `test_streaming_turns` and `test_redaction_and_web` currently import `test_harness_loop`, and `test_tool_feedback` redefines all of it.

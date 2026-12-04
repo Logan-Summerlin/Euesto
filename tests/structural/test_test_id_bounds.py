@@ -30,7 +30,7 @@ def _conftest():
 def test_a_parametrization_that_embeds_its_payload_is_refused() -> None:
     policy = _conftest()
     payload = "x" * (policy.MAX_NODE_ID_CHARS + 1)
-    oversized = f"tests/unit/executor/test_runner_protocol.py::test_refused[{payload}]"
+    oversized = f"tests/unit/runner/test_runner_protocol.py::test_refused[{payload}]"
 
     assert policy.unbounded_test_ids([_Item(oversized)]) == [oversized]
     short = "tests/unit/executor/test_write.py::test_a[x]"
