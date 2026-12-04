@@ -117,6 +117,25 @@ class Check:
     timeout_seconds: int = DEFAULT_CHECK_SECONDS
 
 
+def declared_checks(workspace_config: object) -> dict[str, Check]:
+    """The checks a confirmed policy declares, by name, from the gateway's stored workspace
+    configuration (the ``checks`` table of ``WorkspacePolicy.to_config``)."""
+    policy = workspace_config.get("policy") if isinstance(workspace_config, dict) else None
+    checks = policy.get("checks") if isinstance(policy, dict) else None
+    if not isinstance(checks, dict):
+        return {}
+    declared: dict[str, Check] = {}
+    for name, value in checks.items():
+        command = value.get("command") if isinstance(value, dict) else None
+        if not isinstance(command, str) or not command.strip():
+            continue
+        timeout = value.get("timeout_seconds")
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1:
+            timeout = DEFAULT_CHECK_SECONDS
+        declared[str(name)] = Check(str(name), command, timeout)
+    return declared
+
+
 @dataclass(frozen=True, slots=True)
 class WorkspacePolicy:
     runner_image: str = "auto"

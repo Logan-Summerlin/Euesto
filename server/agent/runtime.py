@@ -25,6 +25,7 @@ from shared.permissions import (
     resolve_permission,
     rule_scope,
 )
+from shared.policy import declared_checks
 from shared.requests import AgentRunRequest, reasoning_fallback, reasoning_payload_effort
 from shared.tools import (
     MUTATION_TOOLS,
@@ -522,7 +523,10 @@ class AgentRuntime:
                 request.mode,
                 read_bytes=profile.result_cap("read") - READ_OVERHEAD_BYTES,
                 bash_chars=profile.bash_result_chars,
-                declared_checks=_declared_checks(request.workspace_config),
+                declared_checks={
+                    name: " ".join(check.command.split())[:200]
+                    for name, check in declared_checks(request.workspace_config).items()
+                },
             ),
             "conversation_prompt": conversation_prompt,
             "workspace_instructions": str(instructions)
@@ -2449,20 +2453,6 @@ def _canonical(raw_arguments: str) -> str:
         return json.dumps(json.loads(raw_arguments), sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):
         return raw_arguments
-
-
-def _declared_checks(config: dict[str, Any]) -> dict[str, str]:
-    """Check commands declared in the confirmed workspace policy (3.4, 4.6)."""
-    policy = config.get("policy") if isinstance(config, dict) else None
-    checks = policy.get("checks") if isinstance(policy, dict) else None
-    if not isinstance(checks, dict):
-        return {}
-    declared: dict[str, str] = {}
-    for name, value in checks.items():
-        command = value.get("command") if isinstance(value, dict) else value
-        if isinstance(command, str) and command.strip():
-            declared[str(name)] = " ".join(command.split())[:200]
-    return declared
 
 
 def _clamp_bash_timeout(arguments: dict[str, Any], budget: RunBudget) -> None:

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeVar
 
 from shared.events import EventEnvelope
 from shared.permissions import PermissionDecision
+from shared.policy import Check, declared_checks
 from shared.requests import AgentRunRequest, ChatRequest
 from shared.responses import GatewayStatus
 from shared.tools import (
@@ -31,7 +32,7 @@ from .openrouter.client import OpenRouterGatewayClient
 from .openrouter.errors import ProviderError
 
 MAX_STEERING_CHARS = 8_000
-DEFAULT_CHECK_TIMEOUT_SECONDS = 300
+T = TypeVar("T")
 
 
 class GatewayServiceError(RuntimeError):
@@ -74,8 +75,22 @@ class GatewayService:
                 self.approvals,
                 self._append,
                 rules_loader=lambda workspace: tuple(self.journal.permission_rules(workspace)),
-                snapshot_saver=self._save_snapshot,
-                session_saver=self._save_session,
+                snapshot_saver=lambda run_id, request, messages, visible, budget, safe: (
+                    self.journal.save_run_snapshot(
+                        run_id,
+                        request,
+                        messages,
+                        visible,
+                        budget,
+                        safe_to_resume=safe,
+                        updated_at=utc_now(),
+                    )
+                ),
+                session_saver=lambda session_id, workspace_id, mode, internal, visible: (
+                    self.journal.save_agent_session(
+                        session_id, workspace_id, mode, internal, visible, utc_now()
+                    )
+                ),
                 pause_requested=self._pause_requested,
                 plan_loader=self.journal.load_session_plan,
                 plan_saver=lambda key, plan: self.journal.save_session_plan(
@@ -173,17 +188,21 @@ class GatewayService:
             )
         return self.executor
 
+    def _require_idle_staging(self, action: str) -> None:
+        if any(not task.done() for task in self._tasks.values()):
+            raise GatewayServiceError(
+                "staging.busy",
+                f"Wait for the active run to finish before {action}.",
+                status=409,
+            )
+
     async def discard_staging(self, workspace_id: str) -> dict[str, Any]:
         executor = self._active_executor(workspace_id)
-        try:
-            return await executor.discard_staging()
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.discard_failed",
-                "The executor could not reseed the staging workspace.",
-                retryable=True,
-                status=409,
-            ) from exc
+        return await _executor_call(
+            "staging.discard_failed",
+            "The executor could not reseed the staging workspace.",
+            executor.discard_staging,
+        )
 
     async def rebase_staging(
         self,
@@ -195,21 +214,14 @@ class GatewayService:
         """Bring host changes made since the staging baseline into staging, optionally
         resolving conflicts by keeping the staged or taking the host version (2.4)."""
         executor = self._active_executor(workspace_id)
-        if any(not task.done() for task in self._tasks.values()):
-            raise GatewayServiceError(
-                "staging.busy", "Wait for the active run to finish before rebasing.", status=409
-            )
-        try:
-            return await executor.rebase_staging(
+        self._require_idle_staging("rebasing")
+        return await _executor_call(
+            "staging.rebase_failed",
+            "The executor could not rebase staging onto the host workspace.",
+            lambda: executor.rebase_staging(
                 keep_staged=keep_staged or [], take_host=take_host or []
-            )
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.rebase_failed",
-                "The executor could not rebase staging onto the host workspace.",
-                retryable=True,
-                status=409,
-            ) from exc
+            ),
+        )
 
     async def _staging_environment(self, executor: ExecutorClient) -> dict[str, Any]:
         status = await executor.status()
@@ -233,15 +245,11 @@ class GatewayService:
                 "The publication manifest belongs to a different workspace.",
                 status=409,
             )
-        try:
-            return await executor.mark_staging_published(manifest)
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.baseline_failed",
-                "The executor could not advance the staging baseline.",
-                retryable=True,
-                status=409,
-            ) from exc
+        return await _executor_call(
+            "staging.baseline_failed",
+            "The executor could not advance the staging baseline.",
+            lambda: executor.mark_staging_published(manifest),
+        )
 
     async def publication_batch(
         self,
@@ -254,21 +262,17 @@ class GatewayService:
         """Build the next batch of a multi-batch publication from the changes still pending;
         a partial publication passes the same ``paths`` selection for every batch."""
         executor = self._active_executor(workspace_id)
-        try:
-            return await executor.manifest(
+        return await _executor_call(
+            "staging.manifest_failed",
+            f"The executor could not build publication batch {batch_index}: {{exc}}",
+            lambda: executor.manifest(
                 run_id,
                 str(uuid.uuid4()),
                 publication_id=publication_id,
                 batch_index=batch_index,
                 paths=paths,
-            )
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.manifest_failed",
-                f"The executor could not build publication batch {batch_index}: {exc}",
-                retryable=True,
-                status=409,
-            ) from exc
+            ),
+        )
 
     async def staged_publication(
         self, workspace_id: str, paths: list[str] | None = None
@@ -283,27 +287,18 @@ class GatewayService:
         user to approve it and validates every hash before writing.
         """
         executor = self._active_executor(workspace_id)
-        if any(not task.done() for task in self._tasks.values()):
-            raise GatewayServiceError(
-                "staging.busy",
-                "Wait for the active run to finish before publishing.",
-                status=409,
-            )
-        try:
-            return await executor.manifest(
+        self._require_idle_staging("publishing")
+        return await _executor_call(
+            "staging.manifest_failed",
+            "The executor could not build a publication of the staged changes: {exc}",
+            lambda: executor.manifest(
                 f"staged-{uuid.uuid4()}",
                 str(uuid.uuid4()),
                 publication_id=str(uuid.uuid4()),
                 batch_index=1,
                 paths=paths,
-            )
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.manifest_failed",
-                f"The executor could not build a publication of the staged changes: {exc}",
-                retryable=True,
-                status=409,
-            ) from exc
+            ),
+        )
 
     async def review_staging(
         self, workspace_id: str, body: dict[str, Any] | None = None
@@ -311,34 +306,19 @@ class GatewayService:
         """Per-file diffs for the review pane, with the declared checks' latest results; a
         result counts only while the staged fingerprint it ran on is still current (3.4)."""
         executor = self._active_executor(workspace_id)
-        try:
-            review = await executor.review_staging(body or {})
-        except Exception as exc:
-            raise GatewayServiceError(
-                "staging.review_failed",
-                f"The executor could not list the staged changes: {exc}",
-                retryable=True,
-                status=409,
-            ) from exc
+        review = await _executor_call(
+            "staging.review_failed",
+            "The executor could not list the staged changes: {exc}",
+            lambda: executor.review_staging(body or {}),
+        )
         review["checks"] = self.check_results(
             workspace_id, str(review.get("fingerprint") or "")
         )
         return review
 
-    def declared_checks(self, workspace_id: str) -> dict[str, dict[str, Any]]:
+    def declared_checks(self, workspace_id: str) -> dict[str, Check]:
         """The checks the confirmed workspace policy declares, by name."""
-        config = self.journal.load_workspace_config(workspace_id)
-        policy = config.get("policy") if isinstance(config, dict) else None
-        checks = policy.get("checks") if isinstance(policy, dict) else None
-        if not isinstance(checks, dict):
-            return {}
-        declared: dict[str, dict[str, Any]] = {}
-        for name, value in checks.items():
-            if isinstance(value, dict) and isinstance(value.get("command"), str):
-                declared[str(name)] = value
-            elif isinstance(value, str):
-                declared[str(name)] = {"command": value}
-        return declared
+        return declared_checks(self.journal.load_workspace_config(workspace_id))
 
     def check_results(self, workspace_id: str, fingerprint: str) -> list[dict[str, Any]]:
         declared = self.declared_checks(workspace_id)
@@ -350,12 +330,12 @@ class GatewayService:
                 item
                 and fingerprint
                 and item.get("fingerprint") == fingerprint
-                and item.get("command") == check["command"]
+                and item.get("command") == check.command
             )
             results.append(
                 {
                     "name": name,
-                    "command": check["command"],
+                    "command": check.command,
                     "status": (item or {}).get("outcome", "not_run")
                     if current
                     else ("stale" if item else "not_run"),
@@ -375,21 +355,12 @@ class GatewayService:
                 f"The workspace policy declares no check named {name}.",
                 status=404,
             )
-        if any(not task.done() for task in self._tasks.values()):
-            raise GatewayServiceError(
-                "staging.busy",
-                "Wait for the active run to finish before running checks.",
-                status=409,
-            )
-        timeout = check.get("timeout_seconds", DEFAULT_CHECK_TIMEOUT_SECONDS)
-        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1:
-            timeout = DEFAULT_CHECK_TIMEOUT_SECONDS
-        try:
-            result = await executor.run_check(name, check["command"], timeout)
-        except Exception as exc:
-            raise GatewayServiceError(
-                "check.failed", f"The check could not run: {exc}", retryable=True, status=409
-            ) from exc
+        self._require_idle_staging("running checks")
+        result = await _executor_call(
+            "check.failed",
+            "The check could not run: {exc}",
+            lambda: executor.run_check(name, check.command, check.timeout_seconds),
+        )
         self.journal.save_check_result(workspace_id, name, result, utc_now())
         return result
 
@@ -847,37 +818,6 @@ class GatewayService:
         event = self._pause_events.get(run_id)
         return bool(event and event.is_set())
 
-    def _save_snapshot(
-        self,
-        run_id: str,
-        request: dict[str, Any],
-        messages: list[dict[str, Any]],
-        visible_messages: list[dict[str, Any]],
-        budget: dict[str, Any],
-        safe_to_resume: bool,
-    ) -> None:
-        self.journal.save_run_snapshot(
-            run_id,
-            request,
-            messages,
-            visible_messages,
-            budget,
-            safe_to_resume=safe_to_resume,
-            updated_at=utc_now(),
-        )
-
-    def _save_session(
-        self,
-        session_id: str,
-        workspace_id: str,
-        mode: str,
-        internal_messages: list[dict[str, Any]],
-        visible_messages: list[dict[str, Any]],
-    ) -> None:
-        self.journal.save_agent_session(
-            session_id, workspace_id, mode, internal_messages, visible_messages, utc_now()
-        )
-
     async def _append(
         self, run_id: str, event_type: str, payload: dict[str, Any]
     ) -> EventEnvelope:
@@ -887,6 +827,17 @@ class GatewayService:
             async with condition:
                 condition.notify_all()
         return event
+
+
+async def _executor_call(code: str, message: str, call: Callable[[], Awaitable[T]]) -> T:
+    """Await one executor call; any failure becomes a retryable 409 ``code`` error whose
+    ``message`` may name the cause as ``{exc}``."""
+    try:
+        return await call()
+    except Exception as exc:
+        raise GatewayServiceError(
+            code, message.format(exc=exc), retryable=True, status=409
+        ) from exc
 
 
 def utc_now() -> str:
