@@ -1,5 +1,7 @@
 # Harness tool feedback plan — read coverage, write confirmation, and batch dedupe
 
+> **Archived — implemented; not normative.** Formerly `docs/HARNESS_TOOL_FEEDBACK_PLAN.md`. Current behavior is in [`docs/TOOLS.md`](../docs/TOOLS.md) and [`docs/LIMITS.md`](../docs/LIMITS.md).
+
 Status: implemented. Six failures observed in one agent run. The plan keeps the security boundary
 and the thirteen-tool surface: it adds one argument to `write`, removes one model-facing field
 from `read`, and makes existing feedback state what the harness actually knows. It does not add

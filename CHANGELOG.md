@@ -2,7 +2,7 @@
 
 ## Unreleased — harness tool feedback
 
-Implements [docs/HARNESS_TOOL_FEEDBACK_PLAN.md](docs/HARNESS_TOOL_FEEDBACK_PLAN.md). The thirteen-tool surface, approval tiers, and sandbox are unchanged: `write` gains one argument and `read` loses the outline.
+Implements [archived-doc/harness-tool-feedback-plan.md](archived-doc/harness-tool-feedback-plan.md). The thirteen-tool surface, approval tiers, and sandbox are unchanged: `write` gains one argument and `read` loses the outline.
 
 - **Read coverage.** The gateway records merged byte coverage per path and current hash. A file larger than the model-facing cap can be read in contiguous chunks, and the result header reports the cumulative percentage or `full coverage` plus the exact continuation. `consumed_bytes` joins `content_bytes` in the executor result so trailing-newline normalization cannot undercount coverage.
 - **Read cap.** The header/coverage reserve drops from 3,000 to 1,000 bytes, raising the effective content cap to 31,000 (`coding`), 47,000 (`extended-coding`), and 63,000 (`large-coding`). A clamped `max_bytes` request is named in the result instead of silently reduced. The truncated-file outline is removed; the exact continuation line replaces it.
@@ -15,7 +15,7 @@ Implements [docs/HARNESS_TOOL_FEEDBACK_PLAN.md](docs/HARNESS_TOOL_FEEDBACK_PLAN.
 
 ## Unreleased — context compaction limits
 
-Implements [docs/CONTEXT_COMPACTION_LIMITS_PLAN.md](docs/CONTEXT_COMPACTION_LIMITS_PLAN.md). No tool, protocol field, or sandbox change: the setting widens, the mark gains a fixed-context floor, and compaction triggers before any ordinary call exceeds the mark.
+Implements [archived-doc/context-compaction-limits-plan.md](archived-doc/context-compaction-limits-plan.md). No tool, protocol field, or sandbox change: the setting widens, the mark gains a fixed-context floor, and compaction triggers before any ordinary call exceeds the mark.
 
 - **5–60% setting.** Settings → Conversation accepts any whole percentage from 5 to 60 in 1% steps, with *Automatic* still the default; 4% is rejected. The helper text names the requested token count and the estimated fixed-context floor the gateway may raise it to.
 - **Effective mark.** `effective_high_water` raises the request-derived mark to the fixed context — the rendered leading system prefix plus a 2,000-token exchange reserve and a 2,000-token hysteresis — and to any floor learned from a compaction that could not go lower. The mark and its binding reason (`requested`, `capacity`, `prefix`, `learned`) are journaled as `context.high_water` on every run.
@@ -28,7 +28,7 @@ Implements [docs/CONTEXT_COMPACTION_LIMITS_PLAN.md](docs/CONTEXT_COMPACTION_LIMI
 
 ## Unreleased — context compaction threshold
 
-Implements Phase 1 of [docs/MODEL_CONTROLS_PLAN.md](docs/MODEL_CONTROLS_PLAN.md). No tool, permission, or sandbox behaviour changes.
+Implements Phase 1 of [archived-doc/model-controls-plan.md](archived-doc/model-controls-plan.md). No tool, permission, or sandbox behaviour changes.
 
 - Settings → Conversation has a *Compact context at* control (5–60% of the model's window since the context compaction limits change above) with an *Automatic* default that reproduces today's numbers.
 - The gateway accepts an optional `compaction_threshold_tokens` on agent runs (4,000–2,000,000). The high water is the smallest of the profile cap, the threshold, 75% of the prompt budget, and the capacity bound, with a 4,000-token floor. `run.started` records the resolved mark.
@@ -36,7 +36,7 @@ Implements Phase 1 of [docs/MODEL_CONTROLS_PLAN.md](docs/MODEL_CONTROLS_PLAN.md)
 
 ## Unreleased — thinking levels
 
-Implements Phase 3 of [docs/MODEL_CONTROLS_PLAN.md](docs/MODEL_CONTROLS_PLAN.md). The tool surface, approval tiers, and sandbox are unchanged.
+Implements Phase 3 of [archived-doc/model-controls-plan.md](archived-doc/model-controls-plan.md). The tool surface, approval tiers, and sandbox are unchanged.
 
 - The thinking control offers Default, Low, Medium, High, Extra high, and Max. `minimal` is removed; a stored `minimal` loads as Low.
 - Extra high sends `reasoning.effort: "xhigh"` and Max sends `"max"`. The mapping and the fallback chain (`max` → `extra_high` → `high`) live in `shared/requests.py`.
@@ -169,7 +169,7 @@ With the files finally on the default branch, GitHub answered `You have an error
 
 ## Unreleased — Agentic harness Phases 3–5
 
-Implements Phases 3–5 of [docs/AGENTIC_HARNESS_PLAN.md](docs/AGENTIC_HARNESS_PLAN.md). The public surface grows to thirteen model-facing tools: `update_plan` (Plan and Agent), `web_search` and `fetch_url` (Agent, off by default per workspace). The `accept_edits` approval tier is replaced by `sandbox` with no alias. The security boundary is unchanged for the executor and runner; a container gains network only through an approved setup run or a `registries` session, and the workspace policy file is read from the host only.
+Implements Phases 3–5 of [archived-doc/agentic-harness-plan.md](archived-doc/agentic-harness-plan.md). The public surface grows to thirteen model-facing tools: `update_plan` (Plan and Agent), `web_search` and `fetch_url` (Agent, off by default per workspace). The `accept_edits` approval tier is replaced by `sandbox` with no alias. The security boundary is unchanged for the executor and runner; a container gains network only through an approved setup run or a `registries` session, and the workspace policy file is read from the host only.
 
 **Long runs (Phase 3)**
 
@@ -207,7 +207,7 @@ Implements Phases 3–5 of [docs/AGENTIC_HARNESS_PLAN.md](docs/AGENTIC_HARNESS_P
 
 ## Agentic harness Phases 0–2
 
-Implements Phases 0–2 of [docs/AGENTIC_HARNESS_PLAN.md](docs/AGENTIC_HARNESS_PLAN.md). The ten-tool contract and the manifest, approval, and hash-validation protocol are unchanged. The security boundary is narrower: commands no longer run where the source mount is.
+Implements Phases 0–2 of [archived-doc/agentic-harness-plan.md](archived-doc/agentic-harness-plan.md). The ten-tool contract and the manifest, approval, and hash-validation protocol are unchanged. The security boundary is narrower: commands no longer run where the source mount is.
 
 **Agent loop (Phase 0)**
 

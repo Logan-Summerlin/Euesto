@@ -134,9 +134,9 @@ class CompactionMixin:
         self, run_id: str, request: AgentRunRequest, messages: list[Message]
     ) -> int:
         """The best estimate of the next prompt: local estimate plus framing and margin, or the
-        previous actual prompt plus the messages added since (CONTEXT_COMPACTION_LIMITS_PLAN
-        3.4). The previous actual count is a lower bound, so a provider that reports more than
-        the local estimate is never ignored."""
+        previous actual prompt plus the messages added since
+        (archived-doc/context-compaction-limits-plan.md §3.4). The previous actual count is a
+        lower bound, so a provider that reports more than the local estimate is never ignored."""
         meter = self._get_state(run_id, request).meter
         local = (
             estimate_message_tokens(messages)
@@ -215,10 +215,12 @@ class CompactionMixin:
         """Compact at the effective high-water mark, back down to the low-water mark.
 
         The trigger sits one summary request below the effective mark, so the summary call
-        itself is sent below the mark (CONTEXT_COMPACTION_LIMITS_PLAN 3.3).
+        itself is sent below the mark (archived-doc/context-compaction-limits-plan.md
+        §3.3).
         """
         # The base mark ignores the learned floor, so the post-compaction check can tell whether
-        # the requested mark is working again (CONTEXT_COMPACTION_LIMITS_PLAN 3.5).
+        # the requested mark is working again
+        # (archived-doc/context-compaction-limits-plan.md §3.5).
         base = effective_high_water(request, profile, messages)
         mark = self._effective_high_water(run_id, request, profile, messages)
         trigger = _trigger_tokens(mark.effective)

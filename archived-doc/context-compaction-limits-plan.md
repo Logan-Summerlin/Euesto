@@ -1,6 +1,8 @@
 # Context compaction limits plan — 5% threshold and trigger correctness
 
-Status: implemented. Extends [MODEL_CONTROLS_PLAN.md](MODEL_CONTROLS_PLAN.md) §1 (the user-set
+> **Archived — implemented; not normative.** Formerly `docs/CONTEXT_COMPACTION_LIMITS_PLAN.md`. Current behavior is in [`docs/LIMITS.md`](../docs/LIMITS.md) and [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+
+Status: implemented. Extends [model-controls-plan.md](model-controls-plan.md) §1 (the user-set
 compaction threshold, already implemented in the current tree). No new tool, no protocol field,
 and no change to the publication or sandbox boundary. The delta is the setting range, the
 effective high-water floor, and the point at which compaction runs.

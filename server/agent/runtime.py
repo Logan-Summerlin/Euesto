@@ -300,7 +300,7 @@ class AgentRuntime(
             )
             # The effective mark depends on the rendered prefix, so it is journaled once the
             # session layout exists; `context.compacted` and `context.compaction_floor` record
-            # any later movement (CONTEXT_COMPACTION_LIMITS_PLAN 3.3).
+            # any later movement (archived-doc/context-compaction-limits-plan.md §3.3).
             mark = self._effective_high_water(run_id, request, profile, messages)
             await self.append(
                 run_id,

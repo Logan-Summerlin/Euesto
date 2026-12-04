@@ -1,6 +1,6 @@
 # Euesto — Project Roadmap
 
-This document is a status-oriented roadmap. It is not the authoritative architecture or tool specification. See [ARCHITECTURE.md](ARCHITECTURE.md), [TOOLS.md](TOOLS.md), [LIMITS.md](LIMITS.md), and [PUBLICATION.md](PUBLICATION.md) for current behavior. Open work items, including those carried from archived plans, are tracked below; new living plans are indexed in [README.md](README.md#plans).
+This document is a status-oriented roadmap. It is not the authoritative architecture or tool specification. See [ARCHITECTURE.md](ARCHITECTURE.md), [TOOLS.md](TOOLS.md), [LIMITS.md](LIMITS.md), and [PUBLICATION.md](PUBLICATION.md) for current behavior. Open work items, including those carried from archived plans, are tracked below; new living plans are indexed in [README.md](README.md#plans-and-roadmap).
 
 ## Completed
 
@@ -17,11 +17,11 @@ This document is a status-oriented roadmap. It is not the authoritative architec
 - Configurable investigation model with a bounded, budget-debited nested loop.
 - Regression, security, and integration coverage for the executor/publication boundary.
 - Repository documentation rebuilt into separate user, operator, contributor, and agent-facing references.
-- Agentic harness Phases 0–2 ([AGENTIC_HARNESS_PLAN.md](AGENTIC_HARNESS_PLAN.md)):
+- Agentic harness Phases 0–2 ([the agentic harness plan](../archived-doc/agentic-harness-plan.md)):
   - a gateway-owned static prompt, per-result bounds, provider retries with resumable pause, steering, narration, a live run meter, and a staged-work guard on close and workspace change;
   - cache-stable context, per-turn usage and cache accounting, planned compaction with a model-written handoff, lean results, full command output as artifacts, structured test and compiler output reduction, and output-token discipline;
   - a separate runner container with digest-pinned toolchain images, an executable `/work`, durable per-workspace staging, sandbox git history, and runner resource settings.
-- Agentic harness Phases 3–5 ([AGENTIC_HARNESS_PLAN.md](AGENTIC_HARNESS_PLAN.md)):
+- Agentic harness Phases 3–5 ([the agentic harness plan](../archived-doc/agentic-harness-plan.md)):
   - long runs: streamed turns with idle and ceiling timeouts, the session plan, budget wind-down with *Continue with another budget*, and loop resilience for smaller models;
   - risk-proportional approvals: the Sandbox tier, command rules that match only simple commands, publication risk flags, partial publication from a review pane, secret redaction, declared checks, and the host-side workspace policy;
   - controlled connectivity: an approved one-shot dependency setup container, the allowlisted registry proxy with a pinned release image and audit log, the `registries` network mode for the runner, and the documentation tools.
@@ -38,7 +38,7 @@ This document is a status-oriented roadmap. It is not the authoritative architec
 - Improve observability and recovery UX without expanding executor authority.
 - Add narrowly scoped usability improvements that preserve the current security and publication model.
 - Keep resource defaults evidence-based as real workloads reveal bottlenecks.
-- Turn the harness into a capable, long-running software-engineering agent without weakening the boundary: see [AGENTIC_HARNESS_PLAN.md](AGENTIC_HARNESS_PLAN.md) (Phases 0–5 implemented, 6–7 proposed, Phase 6 covering missions and background processes; it states which open items below it covers).
+- Turn the harness into a capable, long-running software-engineering agent without weakening the boundary: the proposals left from the agentic harness plan (long-running projects and simple setup) are open items below.
 
 ### Open items carried from archived plans
 
@@ -52,7 +52,7 @@ From [the harness fix plan](../archived-doc/harness-fix-plan.md):
   - lightweight symbol and reference navigation (for example `symbols(path)` and `references(symbol)` from an index built at staging time), not full LSP integration;
   - ~~a graceful budget wind-down that summarizes staged progress and offers to continue in a fresh run instead of failing with `run.failed`~~: done in harness plan 3.3;
   - ~~structured reduction of large tool output for the highest-value formats (test runners, compilers, linters) before head+tail truncation~~: done in harness plan 1.6;
-  - ~~a small agent-efficacy benchmark suite~~: declined; loop and prompt changes are validated by the credential-free test suite, including scripted-provider scenario tests (see [AGENTIC_HARNESS_PLAN.md](AGENTIC_HARNESS_PLAN.md)).
+  - ~~a small agent-efficacy benchmark suite~~: declined; loop and prompt changes are validated by the credential-free test suite, including scripted-provider scenario tests (see [the agentic harness plan](../archived-doc/agentic-harness-plan.md)).
 
 From [the code-simplification plan](../archived-doc/simplification-plan.md), findings that need a product or security decision:
 
@@ -68,10 +68,32 @@ From [the harness validation plan](../archived-doc/harness-validation-plan.md):
 - JUnit result upload from CI;
 - a structural test that the workflows invoke the shared validator and that documented commands match its tier names.
 
-From [the codebase simplification plan](CODEBASE_SIMPLIFICATION_PLAN.md), changes left out because they cannot be checked without what they change:
+From [the agentic harness plan](../archived-doc/agentic-harness-plan.md), the proposed Phases 6 and 7, each with its design in the archived plan:
 
-- restructuring `release.yml`: its publish path runs only on tag builds;
-- YAML anchors for the repeated Compose service settings, and one Node install shared by the runner Dockerfile's `node` and `polyglot` targets: both need `docker compose config` and an image build to verify.
+- [long-running projects](../archived-doc/agentic-harness-plan.md#phase-6-long-running-projects):
+  - human-curated project memory: per-workspace notes in the session context, where the agent only proposes additions and the user accepts each one (6.1);
+  - missions: an objective, acceptance criteria, and a budget envelope run as a sequence of bounded segments joined by handoffs, with stop conditions, unattended operation only in the Sandbox tier with no network, and per-segment rewind (6.2);
+  - background processes: a `process` tool in the runner for dev servers and end-to-end tests, which needs the tool-vocabulary decision D1 and stops every process before a checkpoint restore (6.3);
+  - parallel attempts in forked work volumes (6.4), deferred because it reverses the invariant that concurrent staging is out of scope;
+- [simple setup and daily use](../archived-doc/agentic-harness-plan.md#phase-7-simple-setup-and-daily-use):
+  - a first-run wizard that checks Windows, Docker Desktop and its resources, the OpenRouter key, the model, the workspace, the toolchain, and the setup phase (7.1);
+  - a diagnostics page with *Copy diagnostics* (7.2);
+  - fast workspace switching that keeps the gateway running (7.3);
+  - budget-first model presets shipped as a data file (7.4);
+  - daily and monthly spending caps enforced by the gateway (7.5);
+  - product naming (7.6), the organization-plan item below.
+
+From [the codebase simplification plan](CODEBASE_SIMPLIFICATION_PLAN.md):
+
+- changes left out because they cannot be checked without what they change:
+  - restructuring `release.yml`: its publish path runs only on tag builds;
+  - YAML anchors for the repeated Compose service settings, and one Node install shared by the runner Dockerfile's `node` and `polyglot` targets: both need `docker compose config` and an image build to verify;
+- findings reported but not changed, because each changes a protocol, a user-visible behavior, or a stored format:
+  - `/v1/status` returns diagnostic keys the desktop never reads; dropping them is a protocol and diagnostics decision;
+  - a nested `investigate_repository` result has its own JSON shape rather than the plain-text result format of the other tools; unifying them changes what the model sees;
+  - the desktop swallows a `GatewayError` silently when it syncs the workspace configuration and when it acknowledges a notice;
+  - error prefixes in user-facing messages and the worker signal names (`complete`/`succeeded`/`ready`, `failed`) are inconsistent across the desktop;
+  - the message search index (`message_fts`) is cleared and rebuilt from every message on each startup.
 
 From [the organization plan](../archived-doc/organization-plan.md):
 

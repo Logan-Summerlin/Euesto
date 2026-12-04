@@ -1,5 +1,7 @@
 # Model controls plan — context threshold, cost estimate, thinking levels
 
+> **Archived — implemented; not normative.** Formerly `docs/MODEL_CONTROLS_PLAN.md`. All three phases are in the tree; the status line below predates them. Current behavior is in [`docs/LIMITS.md`](../docs/LIMITS.md) and [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+
 Status: proposed. Three user-facing adjustments to desktop model controls. No public tool,
 permission, or sandbox behaviour changes; the gateway protocol gains one optional request field
 and one widened enum.
@@ -18,7 +20,7 @@ approval policy.
 
 > Phase 1 is implemented in the current tree. The 5–60% setting range, the fixed-context floor,
 > and the corrected trigger point are specified in
-> [CONTEXT_COMPACTION_LIMITS_PLAN.md](CONTEXT_COMPACTION_LIMITS_PLAN.md); where the two plans
+> [context-compaction-limits-plan.md](context-compaction-limits-plan.md); where the two plans
 > differ on those points, that plan is authoritative. The rest of Phase 1 stands.
 
 ## 1. User-set context compaction threshold
@@ -50,7 +52,7 @@ follows model switches:
 
 - **Setting:** `context_compaction_share`, an integer percentage of the model's window. Empty or
   absent means *Automatic*, today's derivation. Range 5–60, in 1% steps (widened from 10–60 by
-  [CONTEXT_COMPACTION_LIMITS_PLAN.md](CONTEXT_COMPACTION_LIMITS_PLAN.md); that plan owns the
+  [context-compaction-limits-plan.md](context-compaction-limits-plan.md); that plan owns the
   range, the fixed-context floor, and the trigger point).
 - **Default:** Automatic, so behaviour is unchanged until the user opts in.
 - **Effective threshold:** `int(window * share / 100)` is sent as a new optional request field and
@@ -89,7 +91,7 @@ changes nothing, and one below them lowers the mark.
 | Setting range | 5–60% of the model's window, 1% steps | desktop form, fails closed |
 | Protocol field range | 4,000–2,000,000 tokens | `AgentRunRequest.__post_init__` |
 | Request-derived high water | `min(threshold, 75% of budget, budget − 16,000 − 32,000)`, floor 4,000 | `_high_water` |
-| Effective high water | the larger of the request-derived mark and the fixed-context floor (prefix + 2,000 exchange + 2,000 hysteresis), plus any learned floor | `effective_high_water` ([CONTEXT_COMPACTION_LIMITS_PLAN.md](CONTEXT_COMPACTION_LIMITS_PLAN.md)) |
+| Effective high water | the larger of the request-derived mark and the fixed-context floor (prefix + 2,000 exchange + 2,000 hysteresis), plus any learned floor | `effective_high_water` ([context-compaction-limits-plan.md](context-compaction-limits-plan.md)) |
 | Compaction trigger | the effective mark − 1,000 tokens | `_trigger_tokens` |
 | Safety clamp | 90% of the prompt budget | unchanged |
 

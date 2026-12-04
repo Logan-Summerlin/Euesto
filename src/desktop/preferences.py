@@ -52,7 +52,7 @@ RUNNER_SETTING_FIELDS = ("runner_target", "cpus", "memory_gb", "pids", "git_hist
 MAX_UNREDACTED_PATHS = 50
 CONTEXT_COMPACTION_KEY = "context_compaction_share"
 # A percentage of the model's window; the gateway still clamps the resulting mark to its limit
-# and raises it to the fixed-context floor (CONTEXT_COMPACTION_LIMITS_PLAN 3.1).
+# and raises it to the fixed-context floor (archived-doc/context-compaction-limits-plan.md §3.1).
 COMPACTION_SHARE_RANGE = (5, 60)
 # The Settings form's conservative estimate of the gateway's fixed-context floor: the static
 # agent prompt, a bounded session context, and the exchange and hysteresis reserves. The gateway

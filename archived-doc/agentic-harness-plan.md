@@ -1,6 +1,8 @@
 # Agentic Harness Plan
 
-**Status:** Phases 0–5 implemented; Phases 6–7 proposed. Each item records its own status and any deviation from its proposal; the container-tier checks for Phase 5 (`tests/docker/test_egress_profile.py`) were written but not run in the authoring environment, which has no Docker daemon. Update each item in place as work lands, and move this file to `archived-doc/` once the plan is complete or superseded (see [README.md](README.md#plans)).
+> **Archived — implemented through Phase 5; not normative.** Formerly `docs/AGENTIC_HARNESS_PLAN.md`. The proposed Phases 6–7 (project memory, missions, background processes, parallel attempts, the first-run wizard, the diagnostics page, workspace switching, model presets, spending caps, and naming) are carried as open items in [`docs/ROADMAP.md`](../docs/ROADMAP.md).
+
+**Status:** Phases 0–5 implemented; Phases 6–7 proposed. Each item records its own status and any deviation from its proposal; the container-tier checks for Phase 5 (`tests/docker/test_egress_profile.py`) were written but not run in the authoring environment, which has no Docker daemon. Update each item in place as work lands, and move this file to `archived-doc/` once the plan is complete or superseded (see [README.md](../docs/README.md#plans)).
 
 **Goal:** make Euesto an excellent agentic harness for software engineering and long-running projects that is simple to set up and cheap to run.
 
@@ -17,7 +19,7 @@
 - §7–§9 list the invariant changes, the tool vocabulary, and the recorded decisions.
 - §10–§13 cover sequencing, success measures, risks, and retained non-goals.
 
-**Roadmap coverage:** this plan covers these open items from [ROADMAP.md](ROADMAP.md), and items marked *(Roadmap)* close one of them:
+**Roadmap coverage:** this plan covers these open items from [ROADMAP.md](../docs/ROADMAP.md), and items marked *(Roadmap)* close one of them:
 
 | Roadmap item | Where it goes |
 |---|---|
@@ -560,7 +562,7 @@ This phase makes the context append-only and byte-stable, keeps what enters it s
     ```
 
   - **Per-tool defaults.** These are profile values, and larger profiles raise them.
-    - **`read`:** 32,000 bytes per call, down from 64,000. ~~When a file is truncated, the result adds a bounded outline of its top-level definitions with line numbers, so the next call can target the right range.~~ Superseded by [HARNESS_TOOL_FEEDBACK_PLAN.md](HARNESS_TOOL_FEEDBACK_PLAN.md) §3.2: the outline is removed; the exact continuation line and the cumulative coverage record replace it.
+    - **`read`:** 32,000 bytes per call, down from 64,000. ~~When a file is truncated, the result adds a bounded outline of its top-level definitions with line numbers, so the next call can target the right range.~~ Superseded by [harness-tool-feedback-plan.md](harness-tool-feedback-plan.md) §3.2: the outline is removed; the exact continuation line and the cumulative coverage record replace it.
     - **`write`, `edit`, and `apply_patch`:** a confirmation with line counts and a numbered snippet around each change, capped at 1,500 bytes per call. Today they return diffs of up to 8,000 bytes per file. The full diff stays available through `status` with `include_diffs`.
     - **`bash`:** 8,000 characters across stdout and stderr by default, instead of up to 32,000 each. The excerpt is weighted to the tail, with stderr first. The full log is kept as an artifact (1.5), and test and compiler output is reduced first (1.6).
     - **`grep`, `find`, and `ls`:** one line per entry, with the path stated once per group of matches and long lines clipped to 240 characters.

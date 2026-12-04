@@ -20,3 +20,7 @@ lowercase and hyphenated.
 | `context-limit-plan.md` | Implemented (§8): 150,000-token `coding` working set, 0.75 window share, 160,000-token prompt budget | `docs/LIMITS.md`, `docs/ARCHITECTURE.md` |
 | `investigate-repository-summary-plan.md` | Implemented (§8): synthesis reserve, parent charge after summary, degraded-synthesis digest, `error_code` on failures | `docs/TOOLS.md`, `docs/LIMITS.md`, `docs/TROUBLESHOOTING.md` |
 | `ci-validation-remediation-plan.md` | Phases 1–4 implemented; confirming Linux/Docker CI runs carried into `docs/ROADMAP.md` | `docs/TESTING.md`, `.github/workflows/`, `docs/ROADMAP.md` |
+| `agentic-harness-plan.md` | Phases 0–5 implemented; the proposed Phases 6–7 carried into `docs/ROADMAP.md` | `docs/ARCHITECTURE.md`, `docs/TOOLS.md`, `docs/EGRESS.md`, `docs/ROADMAP.md` |
+| `model-controls-plan.md` | Implemented: the user-set compaction threshold, the blended cost estimate, and the five thinking levels | `docs/LIMITS.md`, `docs/ARCHITECTURE.md` |
+| `harness-tool-feedback-plan.md` | Implemented: read coverage, write confirmation, length-truncated calls, the compaction status handoff, and batch dedupe | `docs/TOOLS.md`, `docs/LIMITS.md` |
+| `context-compaction-limits-plan.md` | Implemented: the 5–60% threshold, the fixed-context floor, and compaction before any call exceeds the mark | `docs/LIMITS.md`, `docs/ARCHITECTURE.md` |

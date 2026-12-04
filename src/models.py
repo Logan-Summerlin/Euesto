@@ -28,8 +28,8 @@ def utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-# Blended picker estimate (MODEL_CONTROLS_PLAN §2): a typical agent workload is mostly input,
-# and most of that input is served from the prompt cache.
+# Blended picker estimate (archived-doc/model-controls-plan.md §2): a typical agent workload
+# is mostly input, and most of that input is served from the prompt cache.
 ESTIMATED_INPUT_SHARE = 0.95
 ESTIMATED_OUTPUT_SHARE = 0.05
 ESTIMATED_CACHE_HIT_SHARE = 0.95
