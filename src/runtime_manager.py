@@ -32,7 +32,7 @@ from shared.responses import GatewayStatus
 
 from .gateway_client import DEFAULT_GATEWAY_URL
 from .workers import stop_thread, track
-from .workspace_broker import canonical_workspace, workspace_id
+from .workspace_broker import workspace_id
 
 PROJECT_NAME = "local-openrouter-chat"
 DEFAULT_GATEWAY_IMAGE = "local-openrouter-chat-gateway:1.1.0"
@@ -249,9 +249,14 @@ def detect_runner_target(workspace: Path) -> str:
 def workspace_key(identity: str) -> str:
     """The volume-name key for a workspace identity: its first 12 lowercase hex digits."""
     key = identity[:WORKSPACE_KEY_LENGTH].lower()
-    if len(key) != WORKSPACE_KEY_LENGTH or not re.fullmatch(r"[0-9a-f]+", key):
+    if not _is_key(key):
         raise RuntimeErrorMessage("The workspace identity is invalid.")
     return key
+
+
+def _is_key(value: str) -> bool:
+    """Whether ``value`` is a workspace key: exactly 12 lowercase hex digits."""
+    return re.fullmatch(f"[0-9a-f]{{{WORKSPACE_KEY_LENGTH}}}", value) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,10 +266,8 @@ class RuntimeTarget:
 
     @classmethod
     def from_workspace(cls, workspace: Path | None) -> RuntimeTarget:
-        if workspace is None:
-            return cls(None, None)
-        resolved = canonical_workspace(workspace)
-        return cls(resolved, workspace_id(resolved))
+        """The target for ``workspace``, which the desktop runtime has already canonicalised."""
+        return cls(workspace, workspace_id(workspace) if workspace else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,7 +282,53 @@ class ComposeSession:
 
     @property
     def compose_file(self) -> Path:
-        return self.bundle / "docker" / "compose.yaml"
+        return compose_path(self.bundle)
+
+    def run(
+        self,
+        arguments: list[str],
+        *,
+        timeout: float,
+        overlays: tuple[Path, ...] | None = None,
+        environment: dict[str, str] | None = None,
+        stop_event: threading.Event | None = None,
+        on_line: Callable[[str], None] | None = None,
+    ) -> tuple[int, str]:
+        """Run ``docker compose`` against this runtime, with its own overlays and environment
+        unless others are given."""
+        return run_docker(
+            self.docker,
+            [
+                *compose_base_args(
+                    self.compose_file, overlays=self.overlays if overlays is None else overlays
+                ),
+                *arguments,
+            ],
+            cwd=self.bundle,
+            environment=self.environment if environment is None else environment,
+            timeout=timeout,
+            stop_event=stop_event or threading.Event(),
+            on_line=on_line,
+        )
+
+    def collect_audit(
+        self,
+        data_dir: Path,
+        *,
+        timeout: float,
+        overlays: tuple[Path, ...] | None = None,
+        environment: dict[str, str] | None = None,
+    ) -> None:
+        """Keep the live egress proxy's decisions in the audit log before the proxy goes."""
+        with contextlib.suppress(RuntimeErrorMessage, OSError):
+            code, logs = self.run(
+                ["--profile", "agent", "logs", "--no-color", "egress-proxy"],
+                timeout=timeout,
+                overlays=overlays,
+                environment=environment,
+            )
+            if not code:
+                append_audit(data_dir, parse_audit_lines(logs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +336,10 @@ class RuntimeResult:
     target: RuntimeTarget
     gateway_token: str
     session: ComposeSession | None = None
+
+
+def compose_path(bundle: Path) -> Path:
+    return bundle / "docker" / "compose.yaml"
 
 
 def bundle_root() -> Path:
@@ -504,9 +557,7 @@ def _load_staged_sessions(data_dir: Path) -> dict[str, dict]:
     if not isinstance(value, dict):
         return {}
     return {
-        key: item
-        for key, item in value.items()
-        if isinstance(item, dict) and re.fullmatch(r"[0-9a-f]{12}", str(key))
+        key: item for key, item in value.items() if isinstance(item, dict) and _is_key(str(key))
     }
 
 
@@ -537,7 +588,7 @@ def staged_sessions(
     sessions: list[dict[str, object]] = []
     for name in names:
         key = name.removeprefix("euesto-work-")
-        if not re.fullmatch(r"[0-9a-f]{12}", key):
+        if not _is_key(key):
             continue
         record = records.get(key, {})
         last_used = record.get("last_used")
@@ -563,7 +614,7 @@ def remove_staged_session(
     docker: Callable[[list[str]], str], data_dir: Path, key: str, *, active_key: str | None
 ) -> None:
     """Delete a workspace's staging, state, and cache volumes (Discard session)."""
-    if not re.fullmatch(r"[0-9a-f]{12}", key):
+    if not _is_key(key):
         raise RuntimeErrorMessage("That staged session is not valid.")
     if key == active_key:
         raise RuntimeErrorMessage(
@@ -674,7 +725,7 @@ class RuntimeWorker(QThread):
         self.docker: Path | None = None
         self.environment: dict[str, str] = {}
         self.secret_values: tuple[str, ...] = ()
-        self.compose_file = bundle / "docker" / "compose.yaml"
+        self.compose_file = compose_path(bundle)
         self.overlays: tuple[Path, ...] = ()
 
     def stop(self) -> None:
@@ -1015,10 +1066,8 @@ class SetupWorker(QThread):
             self.output.emit(text)
 
         try:
-            code, _output = run_docker(
-                self.session.docker,
+            code, _output = self.session.run(
                 [
-                    *compose_base_args(self.session.compose_file, overlays=overlays),
                     "--profile",
                     "agent",
                     "--profile",
@@ -1028,9 +1077,9 @@ class SetupWorker(QThread):
                     "--no-TTY",
                     "setup",
                 ],
-                cwd=self.session.bundle,
-                environment=environment,
                 timeout=self.request.timeout_seconds + SETUP_START_SECONDS,
+                overlays=overlays,
+                environment=environment,
                 stop_event=self.stop_event,
                 on_line=line,
             )
@@ -1047,14 +1096,9 @@ class SetupWorker(QThread):
 
     def _close_network(self, environment: dict[str, str]) -> None:
         overlays = self.files()
-        with contextlib.suppress(RuntimeErrorMessage, OSError):
-            _code, logs = self._docker(
-                overlays,
-                ["--profile", "agent", "logs", "--no-color", "egress-proxy"],
-                environment,
-                timeout=60,
-            )
-            append_audit(self.data_dir, parse_audit_lines(logs))
+        self.session.collect_audit(
+            self.data_dir, timeout=60, overlays=overlays, environment=environment
+        )
         if self.session.network_mode != "registries":
             with contextlib.suppress(RuntimeErrorMessage, OSError):
                 self._docker(
@@ -1072,13 +1116,8 @@ class SetupWorker(QThread):
         *,
         timeout: float,
     ) -> tuple[int, str]:
-        code, text = run_docker(
-            self.session.docker,
-            [*compose_base_args(self.session.compose_file, overlays=overlays), *arguments],
-            cwd=self.session.bundle,
-            environment=environment,
-            timeout=timeout,
-            stop_event=threading.Event(),
+        code, text = self.session.run(
+            arguments, timeout=timeout, overlays=overlays, environment=environment
         )
         if code:
             raise RuntimeErrorMessage(
@@ -1150,7 +1189,7 @@ class RuntimeManager(QObject):
         target = self.target
         self._stop("worker", 1500)
         docker = locate_docker()
-        compose_file = self.bundle / "docker" / "compose.yaml"
+        compose_file = compose_path(self.bundle)
         if docker is None or not compose_file.is_file():
             return
         environment = {
@@ -1217,24 +1256,7 @@ class RuntimeManager(QObject):
         this session runs with registry access."""
         session = self.session
         if session is not None and session.network_mode == "registries":
-            with contextlib.suppress(RuntimeErrorMessage, OSError):
-                code, logs = run_docker(
-                    session.docker,
-                    [
-                        *compose_base_args(session.compose_file, overlays=session.overlays),
-                        "--profile",
-                        "agent",
-                        "logs",
-                        "--no-color",
-                        "egress-proxy",
-                    ],
-                    cwd=session.bundle,
-                    environment=session.environment,
-                    timeout=30,
-                    stop_event=threading.Event(),
-                )
-                if not code:
-                    append_audit(self.data_dir, parse_audit_lines(logs))
+            session.collect_audit(self.data_dir, timeout=30)
         entries = read_audit(self.data_dir)
         return list(reversed(entries[-max(1, min(limit, MAX_AUDIT_ENTRIES)) :]))
 

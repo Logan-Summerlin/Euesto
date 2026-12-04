@@ -22,6 +22,7 @@ from src.runtime_manager import (
     staged_sessions,
     workspace_key,
 )
+from src.workspace_broker import canonical_workspace, workspace_id
 
 DIGEST = "sha256:" + "a" * 64
 
@@ -130,13 +131,14 @@ def test_session_tokens_are_long_random_and_replaced(tmp_path: Path) -> None:
 
 
 def test_runtime_target_uses_the_canonical_workspace_identity(tmp_path: Path) -> None:
-    workspace = tmp_path / "project"
-    workspace.mkdir()
+    (tmp_path / "project").mkdir()
+    # The desktop runtime canonicalises the workspace once, before it reaches the manager.
+    workspace = canonical_workspace(tmp_path / "project")
 
     target = RuntimeTarget.from_workspace(workspace)
 
-    assert target.workspace == workspace.resolve()
-    assert target.workspace_identity
+    assert target == RuntimeTarget(workspace, workspace_id(workspace))
+    assert RuntimeTarget.from_workspace(None) == RuntimeTarget(None, None)
 
 
 def test_compose_arguments_pin_project_name(tmp_path: Path) -> None:
