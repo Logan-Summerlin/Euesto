@@ -3,7 +3,7 @@ from __future__ import annotations
 import stat
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
@@ -20,7 +20,9 @@ from ..gateway_client import GatewayClient
 from ..settings import app_data_dir
 from ..workers import CallWorker, PublicationWorker, staging_worker, track
 from ..workspace_broker import BrokerError
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 
 class StagingPublicationService(QObject):
@@ -41,8 +43,8 @@ class StagingPublicationService(QObject):
     confirmation, nor before the policy's required checks pass.
     """
 
-    def __init__(self, host: BridgeHost, *, recovery_root: Callable[[], Path] | None = None):
-        super().__init__(host)  # type: ignore[arg-type]
+    def __init__(self, host: DesktopBridge, *, recovery_root: Callable[[], Path] | None = None):
+        super().__init__(host)
         self.host = host
         self._recovery_root = recovery_root or (lambda: app_data_dir() / "recovery")
         self.publication_worker: PublicationWorker | None = None

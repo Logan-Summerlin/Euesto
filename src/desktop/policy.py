@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, Slot
 
@@ -20,7 +20,9 @@ from shared.policy import (
 from ..runtime_manager import RuntimeSettings, SetupRequest
 from ..storage import Storage
 from ..workers import CallWorker, track
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 # Keys this service keeps in the desktop's workspace configuration. Only ``policy`` is synced
 # to the gateway (it is in ``WORKSPACE_CONFIG_KEYS``); the rest are desktop bookkeeping.
@@ -44,8 +46,8 @@ class PolicyService(QObject):
     effect; an invalid file never takes effect (fail closed).
     """
 
-    def __init__(self, host: BridgeHost, storage: Storage):
-        super().__init__(host)  # type: ignore[arg-type]
+    def __init__(self, host: DesktopBridge, storage: Storage):
+        super().__init__(host)
         self.host = host
         self.storage = storage
         self.file = PolicyFile("absent")

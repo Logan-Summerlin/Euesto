@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, Slot
 
@@ -32,7 +32,9 @@ from ..runtime_manager import (
 from ..settings import app_data_dir, get_api_key, save_api_key
 from ..storage import Storage
 from ..workers import CallWorker, track
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 SERVER_TOOLS = ("web_search", "web_fetch", "datetime")
 REASONING_LABELS = {
@@ -137,9 +139,9 @@ class SettingsService(QObject):
     configuration, and saved permission rules."""
 
     def __init__(
-        self, host: BridgeHost, storage: Storage, *, catalog: ModelCatalog | None = None
+        self, host: DesktopBridge, storage: Storage, *, catalog: ModelCatalog | None = None
     ):
-        super().__init__(host)  # type: ignore[arg-type]
+        super().__init__(host)
         self.host = host
         self.storage = storage
         self.catalog = catalog or ModelCatalog(storage)

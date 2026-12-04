@@ -13,18 +13,20 @@ Each service owns one job and its state; ``DesktopBridge`` only exposes them to 
   partial publication and declared checks, and reviewed, batched host publication.
 - ``PolicyService`` — the host workspace policy file and its confirmation, the approved
   dependency setup phase, and the egress audit log.
+
+Each service takes the bridge as ``host``: it reports to QML only through the bridge's signals
+and status line, reaches sibling services through the bridge's attributes, and asks the user
+through ``confirm``. Tests supply a small fake with the same attributes.
 """
 
 from .conversations import ConversationService
 from .generation import GenerationService
-from .host import BridgeHost
 from .policy import PolicyService
 from .preferences import SettingsService
 from .runtime import RuntimeService
 from .staging_publication import StagingPublicationService
 
 __all__ = [
-    "BridgeHost",
     "ConversationService",
     "GenerationService",
     "PolicyService",

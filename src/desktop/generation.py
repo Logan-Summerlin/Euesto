@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
@@ -15,7 +15,9 @@ from ..settings import app_data_dir, get_api_key
 from ..storage import Storage
 from ..transcript import compact_activity_event
 from ..workers import AgentWorker, ChatWorker, track
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 MODES = ("chat", "plan", "agent")
 APPROVAL_DECISIONS = frozenset({"deny", "allow_once", "allow_run", "allow_rule"})
@@ -39,8 +41,8 @@ class GenerationService(QObject):
     (3.2), and a run paused at its budget that can continue with another budget (3.3).
     """
 
-    def __init__(self, host: BridgeHost, storage: Storage):
-        super().__init__(host)  # type: ignore[arg-type]
+    def __init__(self, host: DesktopBridge, storage: Storage):
+        super().__init__(host)
         self.host = host
         self.storage = storage
         self.controller = GenerationController(storage)

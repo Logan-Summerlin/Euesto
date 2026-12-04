@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
@@ -28,7 +29,9 @@ from ..storage import Storage
 from ..workers import CallWorker, track
 from ..workspace_broker import BrokerError, canonical_workspace, workspace_id
 from .conversations import local_path
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 
 class HealthState(StrEnum):
@@ -79,13 +82,13 @@ class RuntimeService(QObject):
 
     def __init__(
         self,
-        host: BridgeHost,
+        host: DesktopBridge,
         storage: Storage,
         *,
         automatic: bool | None = None,
         manager: RuntimeManager | None = None,
     ):
-        super().__init__(host)  # type: ignore[arg-type]
+        super().__init__(host)
         self.host = host
         self.storage = storage
         self.manager = manager or RuntimeManager(app_data_dir(), self)

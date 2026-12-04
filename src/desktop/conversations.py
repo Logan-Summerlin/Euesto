@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, QUrl
 
@@ -22,7 +22,9 @@ from ..transcript import (
     assemble_transcript,
 )
 from ..transcript_model import TranscriptListModel
-from .host import BridgeHost
+
+if TYPE_CHECKING:
+    from ..qml_backend import DesktopBridge
 
 
 class ConversationService(QObject):
@@ -33,8 +35,8 @@ class ConversationService(QObject):
     conversation the user has since changed.
     """
 
-    def __init__(self, host: BridgeHost, storage: Storage):
-        super().__init__(host)  # type: ignore[arg-type]
+    def __init__(self, host: DesktopBridge, storage: Storage):
+        super().__init__(host)
         self.host = host
         self.storage = storage
         self.controller = ConversationController(storage)
