@@ -49,7 +49,7 @@ def bounded_tool_result(name: str, result: ToolResult, remaining: int) -> str:
     """
     payload = result.to_dict()
     data = dict(payload.get("data") or {})
-    if name == "bash":
+    if name == "bash" and result.ok:
         payload["output"] = ""
         for key in ("stdout", "stderr"):
             if isinstance(data.get(key), str):

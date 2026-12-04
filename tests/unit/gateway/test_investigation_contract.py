@@ -337,3 +337,16 @@ def test_a_natural_completion_carries_the_status_fields(monkeypatch) -> None:
     assert result["budget_exhausted"] is False
     assert result["degraded"] is False
     assert result["parent_budget_exceeded"] is False
+
+
+def test_a_rejected_nested_bash_call_shows_the_model_why(monkeypatch) -> None:
+    turns = [
+        _turn(calls=(_call("sub-1", "bash", {"command": "ls"}),)),
+        _turn('{"summary": "Done.", "findings": []}'),
+    ]
+    _payload, prompts, _events, executor = _run(monkeypatch, turns, {"query": "Look around."})
+    assert executor.requests == []
+    [result] = [item for item in prompts[1] if item.get("role") == "tool"]
+    shown = json.loads(str(result["content"]))
+    assert shown["error_code"] == "investigation.tool_not_permitted"
+    assert "Tool 'bash' is not permitted in repository investigation" in shown["output"]
