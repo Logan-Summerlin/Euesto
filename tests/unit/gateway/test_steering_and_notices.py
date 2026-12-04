@@ -14,7 +14,7 @@ from server.app import create_app
 from server.config import GatewayConfig
 from server.journal import JournalStore
 from server.service import MAX_STEERING_CHARS, GatewayService, GatewayServiceError
-from shared.permissions import PermissionDecision, PermissionRule
+from shared.permissions import PermissionDecision, PermissionRule, rule_from_request
 from shared.tools import PublishManifest, ToolRequest
 
 TOKEN = "t" * 43
@@ -249,21 +249,21 @@ def test_fresh_database_has_no_notice(tmp_path: Path) -> None:
     journal.close()
 
 
-def test_always_allow_bash_rule_is_scoped_to_its_command(tmp_path: Path) -> None:
-    journal = JournalStore(tmp_path / "rules.sqlite3")
+def test_always_allow_bash_rule_is_scoped_to_its_command() -> None:
     request = ToolRequest("req", "run", "bash", "agent", {"command": "pytest -q tests/unit"})
-    rule = journal.rule_for_request(request, "workspace")
+    rule = rule_from_request(request, "workspace", PermissionDecision.ALLOW_RULE, "rule-req")
     assert rule.executable == "pytest" and rule.argument_prefix == ("-q", "tests/unit")
     assert rule.decision == PermissionDecision.ALLOW_RULE
     assert rule.matches(request, "workspace")
     other = ToolRequest("req2", "run", "bash", "agent", {"command": "rm -rf /work"})
     assert not rule.matches(other, "workspace")
     with pytest.raises(ValueError):
-        journal.rule_for_request(
+        rule_from_request(
             ToolRequest("req3", "run", "bash", "agent", {"command": 'echo "unterminated'}),
             "workspace",
+            PermissionDecision.ALLOW_RULE,
+            "rule-req3",
         )
-    journal.close()
 
 
 def test_a_bash_allow_rule_without_an_executable_never_matches() -> None:

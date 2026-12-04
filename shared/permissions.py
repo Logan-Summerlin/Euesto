@@ -213,6 +213,30 @@ def rule_scope(request: ToolRequest) -> str | None:
     return "/".join(shared) or None
 
 
+def rule_from_request(
+    request: ToolRequest, workspace_id: str, decision: PermissionDecision, rule_id: str
+) -> PermissionRule:
+    """The rule an "allow for this run" (``ALLOW_RUN``) or "always allow" (``ALLOW_RULE``)
+    approval adds. It covers the request's path scope; Bash scopes to the command's tokenized
+    executable and argument prefix. A saved Bash rule must name an executable."""
+    executable: str | None = None
+    arguments: tuple[str, ...] = ()
+    if request.tool == "bash":
+        executable, arguments = bash_command_tokens(str(request.arguments.get("command") or ""))
+        if executable is None and decision == PermissionDecision.ALLOW_RULE:
+            raise ValueError("A Bash rule needs a command with an executable")
+    return PermissionRule(
+        rule_id,
+        decision,
+        workspace_id,
+        request.mode,
+        request.tool,
+        rule_scope(request),
+        executable,
+        arguments,
+    )
+
+
 def resolve_permission(
     request: ToolRequest, workspace_id: str, rules: tuple[PermissionRule, ...] = ()
 ) -> PermissionDecision:

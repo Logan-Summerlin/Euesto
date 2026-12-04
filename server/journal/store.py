@@ -10,10 +10,7 @@ from shared.events import TERMINAL_EVENT_TYPES, EventEnvelope
 from shared.permissions import (
     PermissionDecision,
     PermissionRule,
-    bash_command_tokens,
-    rule_scope,
 )
-from shared.tools import ToolRequest
 
 
 class JournalStore:
@@ -551,28 +548,6 @@ class JournalStore:
                 (int(enabled), rule_id),
             )
         return cursor.rowcount > 0
-
-    def rule_for_request(self, request: ToolRequest, workspace_id: str) -> PermissionRule:
-        """The saved rule an "always allow" approval creates; Bash scopes to its command's
-        tokenized executable and argument prefix, exactly as per-run rules do."""
-        executable: str | None = None
-        arguments: tuple[str, ...] = ()
-        if request.tool == "bash":
-            executable, arguments = bash_command_tokens(
-                str(request.arguments.get("command") or "")
-            )
-            if executable is None:
-                raise ValueError("A Bash rule needs a command with an executable")
-        return PermissionRule(
-            rule_id=f"rule-{request.request_id}",
-            decision=PermissionDecision.ALLOW_RULE,
-            workspace_id=workspace_id,
-            mode=request.mode,
-            tool=request.tool,
-            path_prefix=rule_scope(request),
-            executable=executable,
-            argument_prefix=arguments,
-        )
 
     def _prune_run(self, run_id: str) -> None:
         count = self._connection.execute(

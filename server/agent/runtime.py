@@ -21,9 +21,8 @@ from shared.permissions import (
     PermissionRule,
     apply_approval_policy,
     bash_can_prompt,
-    bash_command_tokens,
     resolve_permission,
-    rule_scope,
+    rule_from_request,
 )
 from shared.policy import declared_checks
 from shared.requests import AgentRunRequest, reasoning_fallback, reasoning_payload_effort
@@ -1952,7 +1951,12 @@ class AgentRuntime:
             budget.remaining_wall_seconds,
         )
         if decision == PermissionDecision.ALLOW_RUN:
-            rule = _run_rule_for_request(tool_request, request.workspace_id)
+            rule = rule_from_request(
+                tool_request,
+                request.workspace_id,
+                PermissionDecision.ALLOW_RUN,
+                f"run-{tool_request.run_id}-{tool_request.request_id}",
+            )
             self._run_rules.setdefault(run_id, []).append(rule)
         return decision
 
@@ -2468,21 +2472,3 @@ def _clamp_bash_timeout(arguments: dict[str, Any], budget: RunBudget) -> None:
     requested = arguments.get("timeout_seconds", 60)
     if isinstance(requested, int) and not isinstance(requested, bool):
         arguments["timeout_seconds"] = min(requested, max(1, int(remaining)))
-
-
-def _run_rule_for_request(request: ToolRequest, workspace_id: str) -> PermissionRule:
-    """The per-run rule an "allow for this run" approval adds; Bash scopes to its command."""
-    executable = None
-    args: tuple[str, ...] = ()
-    if request.tool == "bash":
-        executable, args = bash_command_tokens(str(request.arguments.get("command") or ""))
-    return PermissionRule(
-        f"run-{request.run_id}-{request.request_id}",
-        PermissionDecision.ALLOW_RUN,
-        workspace_id,
-        request.mode,
-        request.tool,
-        rule_scope(request),
-        executable,
-        args,
-    )

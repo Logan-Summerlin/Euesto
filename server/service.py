@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from shared.events import EventEnvelope
-from shared.permissions import PermissionDecision
+from shared.permissions import PermissionDecision, rule_from_request
 from shared.policy import Check, declared_checks
 from shared.requests import AgentRunRequest, ChatRequest
 from shared.responses import GatewayStatus
@@ -577,7 +577,12 @@ class GatewayService:
                     status=422,
                 )
             try:
-                rule = self.journal.rule_for_request(pending.request, pending.workspace_id)
+                rule = rule_from_request(
+                    pending.request,
+                    pending.workspace_id,
+                    PermissionDecision.ALLOW_RULE,
+                    f"rule-{pending.request.request_id}",
+                )
             except ValueError as exc:
                 raise GatewayServiceError(
                     "approval.invalid_scope", str(exc), status=422
