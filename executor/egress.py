@@ -10,11 +10,8 @@ standard proxy variables so pip/npm reach allowlisted registries through that pr
 from __future__ import annotations
 
 import os
-import re
 
-_PROXY_URL = re.compile(
-    r"^http://(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][a-z0-9.-]{0,252}):\d{1,5}$"
-)
+from runner.process import PROXY_URL, proxy_variables
 
 
 def proxy_url(environ: dict[str, str] | None = None) -> str | None:
@@ -24,7 +21,7 @@ def proxy_url(environ: dict[str, str] | None = None) -> str | None:
     )
     if not value:
         return None
-    if not _PROXY_URL.fullmatch(value):
+    if not PROXY_URL.fullmatch(value):
         raise ValueError("LOCAL_CHAT_EGRESS_PROXY must be an http://host:port proxy address")
     return value
 
@@ -34,17 +31,7 @@ def proxy_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
     url = proxy_url(environ)
     if url is None:
         return {}
-    return {
-        "HTTPS_PROXY": url,
-        "https_proxy": url,
-        "HTTP_PROXY": url,
-        "http_proxy": url,
-        "NO_PROXY": "",
-        "no_proxy": "",
-        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
-        "npm_config_https_proxy": url,
-        "npm_config_proxy": url,
-    }
+    return {**proxy_variables(url), "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
 
 
 def egress_status(environ: dict[str, str] | None = None) -> dict[str, object]:

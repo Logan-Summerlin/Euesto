@@ -20,13 +20,13 @@ Standard library only, like the rest of the runner.
 from __future__ import annotations
 
 import os
-import re
 import signal
 import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from .process import PROXY_URL, proxy_variables
 from .server import COMMAND_PATH, cache_environment
 
 WORK_ROOT = Path("/work")
@@ -36,9 +36,6 @@ MAX_SETUP_SECONDS = 1_800
 DEFAULT_SETUP_SECONDS = 900
 TIMEOUT_EXIT = 124
 INVALID_EXIT = 2
-_PROXY_URL = re.compile(
-    r"^http://(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][a-z0-9.-]{0,252}):\d{1,5}$"
-)
 
 
 class SetupError(ValueError):
@@ -79,18 +76,9 @@ def setup_environment(
     }
     proxy = environ.get("LOCAL_CHAT_EGRESS_PROXY", "").strip()
     if proxy:
-        if not _PROXY_URL.fullmatch(proxy):
+        if not PROXY_URL.fullmatch(proxy):
             raise SetupError("LOCAL_CHAT_EGRESS_PROXY must be an http://host:port address.")
-        for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-            environment[name] = proxy
-        environment.update(
-            {
-                "NO_PROXY": "",
-                "no_proxy": "",
-                "npm_config_https_proxy": proxy,
-                "npm_config_proxy": proxy,
-            }
-        )
+        environment.update(proxy_variables(proxy))
     return environment
 
 

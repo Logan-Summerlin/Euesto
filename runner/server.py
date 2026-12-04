@@ -26,7 +26,6 @@ import json
 import os
 import re
 import shutil
-import signal
 from pathlib import Path
 
 from .process import (
@@ -34,6 +33,7 @@ from .process import (
     ancestors,
     run_process,
     sweep_processes,
+    terminate_group,
 )
 
 MAX_REQUEST_BYTES = 4_000_000
@@ -178,19 +178,8 @@ class RunnerServer:
         if request_id != self._active or self._pid is None or self._task is None:
             return False
         self._cancelled.add(request_id)
-        try:
-            os.killpg(self._pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            return True
-        try:
-            await asyncio.wait_for(asyncio.shield(self._task), timeout=2)
-        except TimeoutError:
-            try:
-                os.killpg(self._pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-        except Exception:
-            pass
+        task = self._task
+        await terminate_group(self._pid, lambda: asyncio.shield(task))
         return True
 
     def _working_directory(self, relative: str) -> Path:

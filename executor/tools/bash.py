@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +12,7 @@ from runner.process import (
     OUTPUT_DIRECTORY,
     OutputBuffer,
     run_process,
+    terminate_group,
 )
 from runner.process import (  # re-exported: the retained-output bound is part of the contract
     MAX_RETAINED_OUTPUT_BYTES as MAX_RETAINED_OUTPUT_BYTES,
@@ -418,21 +418,8 @@ class BashRunner:
         pid = self._pids.get(request_id)
         if pid is None:
             return False
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            return True
         task = self._tasks.get(request_id)
-        if task is not None:
-            try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=2)
-            except TimeoutError:
-                try:
-                    os.killpg(pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-            except Exception:
-                pass
+        await terminate_group(pid, None if task is None else lambda: asyncio.shield(task))
         return True
 
 

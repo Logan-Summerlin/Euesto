@@ -9,7 +9,7 @@ import signal
 import stat
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 OUTPUT_DIRECTORY = ".euesto-output"
@@ -251,24 +251,58 @@ async def run_process(
 
 
 async def kill_group(process: asyncio.subprocess.Process) -> None:
-    """Terminate a command's process group, escalating to SIGKILL after two seconds."""
-    if process.returncode is not None:
-        _kill_quietly(process.pid, signal.SIGKILL)
-        return
-    _kill_quietly(process.pid, signal.SIGTERM)
-    try:
-        await asyncio.wait_for(process.wait(), timeout=2)
-    except TimeoutError:
-        _kill_quietly(process.pid, signal.SIGKILL)
+    """Terminate a command's process group, escalating to SIGKILL after two seconds, then
+    kill whatever of the group outlived its leader."""
+    if process.returncode is None:
+        await terminate_group(process.pid, process.wait)
         await process.wait()
-    _kill_quietly(process.pid, signal.SIGKILL)
+    _signal_group(process.pid, signal.SIGKILL)
 
 
-def _kill_quietly(pgid: int, sig: signal.Signals) -> None:
+async def terminate_group(
+    pgid: int, finished: Callable[[], Awaitable[object]] | None, *, grace: float = 2
+) -> bool:
+    """SIGTERM a process group, wait up to ``grace`` seconds for ``finished``, then SIGKILL it.
+
+    Returns ``False`` when the group was already gone. A failure of ``finished`` itself is
+    ignored: it belongs to whoever owns the process.
+    """
+    if not _signal_group(pgid, signal.SIGTERM):
+        return False
+    if finished is not None:
+        try:
+            await asyncio.wait_for(finished(), timeout=grace)
+        except TimeoutError:
+            _signal_group(pgid, signal.SIGKILL)
+        except Exception:
+            pass
+    return True
+
+
+def _signal_group(pgid: int, sig: signal.Signals) -> bool:
     try:
         os.killpg(pgid, sig)
     except (ProcessLookupError, PermissionError):
-        pass
+        return False
+    return True
+
+
+# An ``http://host:port`` address: the allowlisted egress proxy on its internal network.
+PROXY_URL = re.compile(
+    r"^http://(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][a-z0-9.-]{0,252}):\d{1,5}$"
+)
+
+
+def proxy_variables(url: str) -> dict[str, str]:
+    """The standard variables that route package managers through the proxy at ``url``."""
+    names = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")
+    return {
+        **dict.fromkeys(names, url),
+        "NO_PROXY": "",
+        "no_proxy": "",
+        "npm_config_https_proxy": url,
+        "npm_config_proxy": url,
+    }
 
 
 async def _read_stream(
