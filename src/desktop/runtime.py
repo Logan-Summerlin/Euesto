@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
+from shared.policy import NETWORK_MODES
 from shared.responses import GatewayStatus
 
 from ..gateway_client import (
@@ -140,11 +141,8 @@ class RuntimeService(QObject):
     def connection(self) -> GatewayConnection | None:
         if not self.gateway_token:
             return None
-        url = (
-            self.storage.get_setting("gateway_url", DEFAULT_GATEWAY_URL) or DEFAULT_GATEWAY_URL
-        )
         try:
-            return GatewayConnection(url, self.gateway_token)
+            return GatewayConnection(self.gateway_url(), self.gateway_token)
         except ValueError:
             return None
 
@@ -252,7 +250,7 @@ class RuntimeService(QObject):
 
     def set_network_mode(self, mode: str) -> None:
         """Restart the workspace runtime with or without registry access (staging is kept)."""
-        if mode not in {"none", "registries"} or mode == self.network_mode:
+        if mode not in NETWORK_MODES or mode == self.network_mode:
             return
         self.network_mode = mode
         self.host.stateChanged.emit()
@@ -272,6 +270,11 @@ class RuntimeService(QObject):
         else:
             self.host.set_status("Workspace policy confirmed; restarting the runtime…")
             self.retry()
+
+    def gateway_url(self) -> str:
+        return (
+            self.storage.get_setting("gateway_url", DEFAULT_GATEWAY_URL) or DEFAULT_GATEWAY_URL
+        )
 
     def save_gateway(self, url: str, token: str) -> bool:
         try:

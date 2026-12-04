@@ -8,6 +8,7 @@ change. Dependency setup is offered at the first start and again after a lockfil
 from __future__ import annotations
 
 import os
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,6 +24,7 @@ except ImportError as exc:  # pragma: no cover - Qt unavailable
 
 from shared.policy import WorkspacePolicy
 from src.desktop.policy import POLICY_DIGEST_KEY, SETUP_DIGEST_KEY, PolicyService
+from src.desktop.preferences import SettingsService
 from src.runtime_manager import RuntimeSettings
 from src.storage import Storage
 
@@ -84,6 +86,11 @@ def setup(tmp_path: Path):
     workspace.mkdir()
     storage = Storage(tmp_path / "chat.sqlite3")
     host = FakeHost(workspace)
+    # The real configuration update, saving through this storage and syncing to the fake.
+    host.settings.host, host.settings.storage = host, storage
+    host.settings.update_workspace_config = partial(
+        SettingsService.update_workspace_config, host.settings
+    )
     service = PolicyService(host, storage)  # type: ignore[arg-type]
     yield workspace, storage, host, service
     storage.close()

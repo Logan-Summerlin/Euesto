@@ -22,6 +22,7 @@ from shared.policy import (
     DEFAULT_REGISTRY_HOSTS,
     NETWORK_MODES,
     REGISTRY_ADDITIONS,
+    RUNNER_IMAGES,
     SETUP_OUTPUT_DIRECTORIES,
     setup_manifests,
     validate_publish_globs,
@@ -37,7 +38,7 @@ PROJECT_NAME = "local-openrouter-chat"
 DEFAULT_GATEWAY_IMAGE = "local-openrouter-chat-gateway:1.1.0"
 DEFAULT_EXECUTOR_IMAGE = "local-openrouter-chat-executor:1.1.0"
 DEFAULT_EGRESS_PROXY_IMAGE = "local-openrouter-chat-egress-proxy:1.1.0"
-RUNNER_TARGETS = ("base", "python", "node", "polyglot")
+RUNNER_TARGETS = tuple(image for image in RUNNER_IMAGES if image != "auto")
 DEFAULT_RUNNER_IMAGES = {
     target: f"local-openrouter-chat-runner-{target}:1.1.0" for target in RUNNER_TARGETS
 }

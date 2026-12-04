@@ -6,14 +6,10 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QObject, QTimer, QUrl
 
 from ..context_utils import compact_messages, context_source, estimate_tokens
-from ..controllers import (
-    CONTEXT_WINDOW_SHARE,
-    ConversationController,
-    compaction_threshold_tokens,
-)
+from ..controllers import ConversationController
 from ..import_export import ImportExportError, export_to_file, import_from_file
 from ..markdown_renderer import render_markdown
-from ..models import DEFAULT_MODELS, Conversation, model_context_length, usage_labels
+from ..models import DEFAULT_MODELS, Conversation, usage_labels
 from ..storage import Storage
 from ..transcript import (
     ACTIVITY_EVENT_TYPES,
@@ -251,10 +247,8 @@ class ConversationService(QObject):
             return
         # Manual compaction targets half the configured threshold; Automatic (no share) is half
         # the submission limit, which is today's 40% of the window.
-        threshold = self._compaction_threshold(conversation.model)
-        base = (
-            threshold if threshold is not None else self._submission_limit(conversation.model)
-        )
+        budget = self.host.settings.context_budget(conversation.model)
+        base = budget.threshold if budget.threshold is not None else budget.limit
         limit = max(4_000, int(base * 0.5))
         _context, summary, covered = compact_messages(
             context_source(
@@ -271,16 +265,6 @@ class ConversationService(QObject):
             conversation.id, conversation.active_leaf_id, covered, summary, conversation.model
         )
         self.host.set_status(f"Compacted {len(covered)} older message(s)")
-
-    def _submission_limit(self, model: str) -> int:
-        window = model_context_length(model, self.host.settings.catalog.models())
-        return int(window * CONTEXT_WINDOW_SHARE)
-
-    def _compaction_threshold(self, model: str) -> int | None:
-        window = model_context_length(model, self.host.settings.catalog.models())
-        return compaction_threshold_tokens(
-            window, self.host.settings.context_compaction_share()
-        )
 
     def _last_effective_mark(self, conversation_id: str) -> dict[str, object] | None:
         """The effective compaction mark the gateway journaled on the newest run, if any.
@@ -321,7 +305,7 @@ class ConversationService(QObject):
             return
         messages = self.storage.list_messages(conversation.id)
         estimate = sum(estimate_tokens(item.content) for item in messages)
-        threshold = self._compaction_threshold(conversation.model)
+        threshold = self.host.settings.context_budget(conversation.model).threshold
         threshold_text = f"{threshold:,} tokens" if threshold is not None else "Automatic"
         mark = self._last_effective_mark(conversation.id)
         if mark is None:

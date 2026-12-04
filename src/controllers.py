@@ -38,6 +38,27 @@ def compaction_threshold_tokens(window: int, share: int | None) -> int | None:
 
 
 @dataclass(frozen=True, slots=True)
+class ContextBudget:
+    """A model's context budget: its window, the submission limit, and the user's compaction
+    threshold in tokens (``None`` for Automatic)."""
+
+    window: int
+    limit: int
+    threshold: int | None
+
+    @classmethod
+    def for_model(
+        cls, model: str, catalog: list[ModelOption] | None, share: int | None
+    ) -> ContextBudget:
+        window = model_context_length(model, catalog)
+        return cls(
+            window,
+            int(window * CONTEXT_WINDOW_SHARE),
+            compaction_threshold_tokens(window, share),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedGeneration:
     messages: list[dict[str, Any]]
     context_limit: int
@@ -158,11 +179,9 @@ class GenerationController:
         context_messages: list[Message],
         model: str,
         catalog: list[ModelOption],
-        compaction_share: int | None = None,
+        budget: ContextBudget,
     ) -> PreparedGeneration:
-        window = model_context_length(model, catalog)
-        context_limit = int(window * CONTEXT_WINDOW_SHARE)
-        threshold = compaction_threshold_tokens(window, compaction_share)
+        context_limit, threshold = budget.limit, budget.threshold
         # One setting governs both modes: chat compacts to the threshold, never past the budget.
         target = context_limit if threshold is None else min(threshold, context_limit)
         messages, summary, covered = compact_messages(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,21 @@ TIER_UNAVAILABLE = "Select Agent mode with a ready, idle workspace and compatibl
 # new Agent sessions (plan 4.1).
 SANDBOX_EXPLAINED_KEY = "agent.sandbox_explained"
 MAX_LIVE_TEXT_CHARS = 64_000
+# Built-in slash commands, in menu order: description and handler (service, arguments).
+BUILTIN_COMMANDS: dict[str, tuple[str, Callable[[GenerationService, str], object]]] = {
+    "new": ("Start a new conversation", lambda run, _: run.host.history.new_conversation()),
+    "mode": (
+        "Switch Chat, Plan, or Agent mode",
+        lambda run, arguments: run.select_mode(arguments.strip().casefold()),
+    ),
+    "fork": ("Fork the active branch", lambda run, _: run.host.history.fork()),
+    "compact": ("Compact older context", lambda run, _: run.host.history.compact_context()),
+    "context": ("Inspect submitted context", lambda run, _: run.host.history.inspect_context()),
+    "cost": ("Show token and cost usage", lambda run, _: run.host.history.show_usage()),
+    "status": ("Show local gateway status", lambda run, _: run.host.runtime.show_status()),
+    "stop": ("Stop the active run", lambda run, _: run.stop()),
+    "pause": ("Pause the agent at a safe boundary", lambda run, _: run.pause()),
+}
 
 
 class GenerationService(QObject):
@@ -281,23 +297,11 @@ class GenerationService(QObject):
                 lambda: self.start_user_turn(expanded),
             )
             return None
-        history = self.host.history
-        actions = {
-            "new": history.new_conversation,
-            "fork": history.fork,
-            "compact": history.compact_context,
-            "context": history.inspect_context,
-            "cost": history.show_usage,
-            "status": self.host.runtime.show_status,
-            "stop": self.stop,
-            "pause": self.pause,
-        }
-        if name == "mode":
-            self.select_mode(arguments.strip().casefold())
-        elif name in actions:
-            actions[name]()
-        else:
+        builtin = BUILTIN_COMMANDS.get(name)
+        if builtin is None:
             self.host.set_status(f"Unknown command: /{name}")
+        else:
+            builtin[1](self, arguments)
         return None
 
     def _credentials(self) -> tuple[str, GatewayConnection] | None:
@@ -382,7 +386,7 @@ class GenerationService(QObject):
             context_messages,
             model,
             settings.catalog.models(),
-            settings.context_compaction_share(),
+            settings.context_budget(model),
         )
         self.controller.begin(conversation.id, parent_message_id, model, self.mode)
         self.live_events = []

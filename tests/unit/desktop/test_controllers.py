@@ -1,7 +1,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
-from src.controllers import ConversationController, GenerationController
+from src.controllers import ContextBudget, ConversationController, GenerationController
 from src.desktop.conversations import usage_text
 from src.models import ModelOption
 from src.storage import Storage
@@ -65,11 +65,13 @@ def test_generation_request_preparation_has_one_compaction_boundary(tmp_path: Pa
     for text in ("one " * 2_000, "two " * 2_000, "three"):
         storage.add_message(conversation.id, "user", text)
     controller = GenerationController(storage)
+    catalog = [ModelOption("model/a", "A", context_length=4_000)]
     prepared = controller.prepare(
         conversation,
         storage.list_messages(conversation.id),
         "model/a",
-        [ModelOption("model/a", "A", context_length=4_000)],
+        catalog,
+        ContextBudget.for_model("model/a", catalog, None),
     )
     assert prepared.removed_messages > 0
     assert len(storage.list_compactions(conversation.id)) == 1
@@ -106,6 +108,10 @@ def test_run_status_and_usage_summary_use_the_same_wording() -> None:
     )
 
 
+def _budget(catalog: list[ModelOption], share: int | None = None) -> ContextBudget:
+    return ContextBudget.for_model("model/a", catalog, share)
+
+
 def test_preparation_passes_the_saved_threshold_and_bounds_chat_compaction(
     tmp_path: Path,
 ) -> None:
@@ -116,23 +122,27 @@ def test_preparation_passes_the_saved_threshold_and_bounds_chat_compaction(
     messages = storage.list_messages(conversation.id)
     catalog = [ModelOption("model/a", "A", context_length=1_048_576)]
 
-    automatic = controller.prepare(conversation, messages, "model/a", catalog)
+    automatic = controller.prepare(conversation, messages, "model/a", catalog, _budget(catalog))
     assert automatic.context_limit == 838_860
     assert automatic.compaction_threshold is None  # the gateway's profile cap alone
 
-    chosen = controller.prepare(conversation, messages, "model/a", catalog, 30)
+    chosen = controller.prepare(
+        conversation, messages, "model/a", catalog, _budget(catalog, 30)
+    )
     assert chosen.context_limit == 838_860
     assert chosen.compaction_threshold == 314_572
 
     # The 5% end of the range: on a 1M window it is 52,428 tokens, sent as requested.
-    low = controller.prepare(conversation, messages, "model/a", catalog, 5)
+    low = controller.prepare(conversation, messages, "model/a", catalog, _budget(catalog, 5))
     assert low.context_limit == 838_860
     assert low.compaction_threshold == 52_428
 
     # A small window's threshold is raised to the protocol floor and never sent below it.
     small = [ModelOption("model/a", "A", context_length=8_000)]
-    floored = controller.prepare(conversation, messages, "model/a", small, 5)
+    floored = controller.prepare(conversation, messages, "model/a", small, _budget(small, 5))
     assert floored.compaction_threshold == 4_000
-    floored_ten = controller.prepare(conversation, messages, "model/a", small, 10)
+    floored_ten = controller.prepare(
+        conversation, messages, "model/a", small, _budget(small, 10)
+    )
     assert floored_ten.compaction_threshold == 4_000
     storage.close()

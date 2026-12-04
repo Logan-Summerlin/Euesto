@@ -175,16 +175,16 @@ class PolicyService(QObject):
             )
             return
         before = self.effective()
-        identity = self.host.runtime.identity()
-        config = self.storage.workspace_config(identity)
-        if policy is None:
-            config.pop(POLICY_KEY, None)
-            config.pop(POLICY_DIGEST_KEY, None)
-        else:
-            config[POLICY_KEY] = policy.to_config()
-            config[POLICY_DIGEST_KEY] = digest
-        self.storage.save_workspace_config(identity, str(workspace), config)
-        self.host.settings.sync_workspace_config(identity, config)
+
+        def record(config: dict[str, object]) -> None:
+            if policy is None:
+                config.pop(POLICY_KEY, None)
+                config.pop(POLICY_DIGEST_KEY, None)
+            else:
+                config[POLICY_KEY] = policy.to_config()
+                config[POLICY_DIGEST_KEY] = digest
+
+        self.host.settings.update_workspace_config(record)
         after = policy or WorkspacePolicy()
         self.refresh()
         restart = any(getattr(before, name) != getattr(after, name) for name in RUNTIME_FIELDS)
@@ -314,11 +314,8 @@ class PolicyService(QObject):
             manager.dependencySetupFinished.connect(self._setup_finished)
             self._connected = True
         if plan["source"] == "detected":
-            identity = self.host.runtime.identity()
-            config = self.storage.workspace_config(identity)
-            config[SETUP_COMMAND_KEY] = command
-            self.storage.save_workspace_config(
-                identity, self.host.runtime.workspace_path, config
+            self.host.settings.update_workspace_config(
+                lambda config: config.update({SETUP_COMMAND_KEY: command}), sync=False
             )
         self.setup_log = []
         self.setup_state = "running"
@@ -338,10 +335,10 @@ class PolicyService(QObject):
     def _setup_finished(self, ok: bool, result: object) -> None:
         workspace = self._workspace()
         if ok and workspace is not None:
-            identity = self.host.runtime.identity()
-            config = self.storage.workspace_config(identity)
-            config[SETUP_DIGEST_KEY] = manifests_digest(workspace)
-            self.storage.save_workspace_config(identity, str(workspace), config)
+            digest = manifests_digest(workspace)
+            self.host.settings.update_workspace_config(
+                lambda config: config.update({SETUP_DIGEST_KEY: digest}), sync=False
+            )
             self.setup_state = "succeeded"
             self.setup_message = "Dependencies installed; the agent's runner stays offline."
             self.host.set_status(self.setup_message)

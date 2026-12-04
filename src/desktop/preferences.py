@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from dataclasses import asdict
+from collections.abc import Callable, Collection
+from dataclasses import asdict, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,11 +16,11 @@ from shared.requests import (
     reasoning_payload_effort,
 )
 
-from ..controllers import compaction_threshold_tokens
+from ..controllers import ContextBudget
 from ..extensions import available_skills
-from ..gateway_client import DEFAULT_GATEWAY_URL, GatewayClient, GatewayError
+from ..gateway_client import GatewayClient, GatewayError
 from ..model_catalog import ModelCatalog, agent_capable, model_warnings, price_text
-from ..models import ModelOption, RequestOptions, model_context_length
+from ..models import ModelOption, RequestOptions, ServerToolOptions
 from ..runtime_manager import (
     DEFAULT_GIT_HISTORY_DEPTH,
     DEFAULT_RETENTION_DAYS,
@@ -32,11 +32,12 @@ from ..runtime_manager import (
 from ..settings import app_data_dir, get_api_key, save_api_key
 from ..storage import Storage
 from ..workers import CallWorker, track
+from .generation import BUILTIN_COMMANDS
 
 if TYPE_CHECKING:
     from ..qml_backend import DesktopBridge
 
-SERVER_TOOLS = ("web_search", "web_fetch", "datetime")
+SERVER_TOOLS = tuple(item.name for item in fields(ServerToolOptions))
 REASONING_LABELS = {
     "low": "Low",
     "medium": "Medium",
@@ -44,17 +45,6 @@ REASONING_LABELS = {
     "extra_high": "Extra high",
     "max": "Max",
 }
-BUILTIN_COMMANDS = (
-    ("new", "Start a new conversation"),
-    ("mode", "Switch Chat, Plan, or Agent mode"),
-    ("fork", "Fork the active branch"),
-    ("compact", "Compact older context"),
-    ("context", "Inspect submitted context"),
-    ("cost", "Show token and cost usage"),
-    ("status", "Show local gateway status"),
-    ("stop", "Stop the active run"),
-    ("pause", "Pause the agent at a safe boundary"),
-)
 RUNTIME_SETTINGS_KEY = "runtime_settings"
 # What the runner settings form saves; network mode and policy fields are applied per start.
 RUNNER_SETTING_FIELDS = ("runner_target", "cpus", "memory_gb", "pids", "git_history_depth")
@@ -78,33 +68,45 @@ RETENTION_DAYS_KEY = "staged_session_retention_days"
 RETENTION_DAYS_RANGE = (1, 365)
 LEGACY_INVESTIGATION_DEFAULT = "deepseek/deepseek-chat-v3-0324"
 LEGACY_INVESTIGATION_MIGRATED = "investigation_model_legacy_migrated"
-INVESTIGATION_MODEL_ENTRY = {
-    "id": DEFAULT_INVESTIGATION_MODEL,
-    "label": "MiMo-V2.5",
-    "description": "Xiaomi MiMo-V2.5",
-    "contextLength": 1_000_000,
-    "price": None,
-    "rank": None,
-    "year": 2026,
-    "favorite": False,
-    "recent": False,
-    "reasoning": True,
-    "textCompatible": True,
-    "tools": True,
-    "priceText": "Prices load with the catalog",
-    "warnings": [],
-}
+# The investigation models stay selectable even when the catalog does not list them.
+INVESTIGATION_MODEL = ModelOption(
+    DEFAULT_INVESTIGATION_MODEL,
+    "MiMo-V2.5",
+    context_length=1_000_000,
+    description="Xiaomi MiMo-V2.5",
+    supported_parameters=frozenset({"reasoning", "tools"}),
+    created=1_767_225_600,  # 2026
+)
 
 
-def _saved_investigation_entry(model_id: str) -> dict[str, Any]:
+def _saved_investigation_model(model_id: str) -> ModelOption:
+    return ModelOption(
+        model_id,
+        model_id,
+        description="Saved repository investigation model",
+        supported_parameters=INVESTIGATION_MODEL.supported_parameters,
+    )
+
+
+def _entry(
+    model: ModelOption, favorites: Collection[str] = (), recents: Collection[str] = ()
+) -> dict[str, Any]:
+    """A model picker entry."""
     return {
-        **INVESTIGATION_MODEL_ENTRY,
-        "id": model_id,
-        "label": model_id,
-        "description": "Saved repository investigation model",
-        "contextLength": 128_000,
-        "price": None,
-        "year": None,
+        "id": model.id,
+        "label": model.label,
+        "description": model.description,
+        "contextLength": model.context_length,
+        "price": model.blended_price_per_million,
+        "rank": model.artificial_analysis_rank,
+        "year": model.release_year,
+        "favorite": model.id in favorites,
+        "recent": model.id in recents,
+        "reasoning": "reasoning" in model.supported_parameters,
+        "textCompatible": model.text_compatible,
+        "tools": agent_capable(model.supported_parameters),
+        "priceText": price_text(model),
+        "warnings": model_warnings(model),
     }
 
 
@@ -213,14 +215,20 @@ class SettingsService(QObject):
         plus an estimate of the fixed-context floor the gateway may raise it to. The gateway
         measures the rendered prefix per run and journals the exact effective mark."""
         share = self.context_compaction_share()
-        window = model_context_length(model, self.catalog.models())
+        budget = self.context_budget(model)
         return {
             "share": share or 0,
             "automatic": share is None,
-            "windowTokens": window,
-            "resolvedTokens": compaction_threshold_tokens(window, share) or 0,
+            "windowTokens": budget.window,
+            "resolvedTokens": budget.threshold or 0,
             "minimumTokens": MINIMUM_CONTEXT_TOKENS,
         }
+
+    def context_budget(self, model: str) -> ContextBudget:
+        """``model``'s window, submission limit, and the saved compaction threshold."""
+        return ContextBudget.for_model(
+            model, self.catalog.models(), self.context_compaction_share()
+        )
 
     @property
     def investigation_model(self) -> str:
@@ -253,8 +261,7 @@ class SettingsService(QObject):
 
     def gateway_settings(self) -> dict[str, Any]:
         return {
-            "url": self.storage.get_setting("gateway_url", DEFAULT_GATEWAY_URL)
-            or DEFAULT_GATEWAY_URL,
+            "url": self.host.runtime.gateway_url(),
             "hasToken": bool(self.host.runtime.gateway_token),
             "hasApiKey": bool(get_api_key()),
         }
@@ -324,25 +331,7 @@ class SettingsService(QObject):
         selected = self.ensure_investigation_model()
         favorites = set(self.storage.favorite_model_ids())
         recents = set(self.storage.recent_model_ids())
-        values = [
-            {
-                "id": model.id,
-                "label": model.label,
-                "description": model.description,
-                "contextLength": model.context_length,
-                "price": model.blended_price_per_million,
-                "rank": model.artificial_analysis_rank,
-                "year": model.release_year,
-                "favorite": model.id in favorites,
-                "recent": model.id in recents,
-                "reasoning": "reasoning" in model.supported_parameters,
-                "textCompatible": model.text_compatible,
-                "tools": agent_capable(model.supported_parameters),
-                "priceText": price_text(model),
-                "warnings": model_warnings(model),
-            }
-            for model in self.catalog.models()
-        ]
+        values = [_entry(model, favorites, recents) for model in self.catalog.models()]
         values.sort(
             key=lambda item: (
                 not item["favorite"],
@@ -350,12 +339,11 @@ class SettingsService(QObject):
                 str(item["label"]).casefold(),
             )
         )
-        # The investigation models stay selectable even when the catalog does not list them.
         ids = {item["id"] for item in values}
         if DEFAULT_INVESTIGATION_MODEL not in ids:
-            values.append(dict(INVESTIGATION_MODEL_ENTRY))
+            values.append(_entry(INVESTIGATION_MODEL))
         if selected not in ids | {DEFAULT_INVESTIGATION_MODEL}:
-            values.append(_saved_investigation_entry(selected))
+            values.append(_entry(_saved_investigation_model(selected)))
         return values
 
     def toggle_favorite_model(self, model_id: str) -> None:
@@ -412,7 +400,7 @@ class SettingsService(QObject):
     def reload_commands(self) -> None:
         builtins = [
             {"name": name, "description": description, "builtin": True}
-            for name, description in BUILTIN_COMMANDS
+            for name, (description, _handler) in BUILTIN_COMMANDS.items()
         ]
         self.commands = builtins + [
             {**item, "builtin": False} for item in self.storage.list_prompt_commands()
@@ -468,19 +456,14 @@ class SettingsService(QObject):
         self.host.skillsChanged.emit()
 
     def save_active_skills(self, csv_names: str) -> None:
-        workspace = self.host.runtime.workspace_path
-        if not workspace:
+        if not self.host.runtime.workspace_path:
             return
-        identity = self.host.runtime.identity()
-        config = self.storage.workspace_config(identity)
         requested = [item.strip().casefold() for item in csv_names.split(",") if item.strip()]
         unknown = sorted(set(requested) - {item["name"] for item in self.skills})
         if unknown:
             self.host.errorRequested.emit("Unknown skills", ", ".join(unknown))
             return
-        config["active_skills"] = requested
-        self.storage.save_workspace_config(identity, workspace, config)
-        self.sync_workspace_config(identity, config)
+        self.update_workspace_config(lambda config: config.update(active_skills=requested))
         self.reload_skills()
 
     def save_workspace_configuration(self, instructions: str, declarations: str) -> None:
@@ -496,28 +479,25 @@ class SettingsService(QObject):
         except (json.JSONDecodeError, ValueError) as exc:
             self.host.errorRequested.emit("Invalid custom capabilities", str(exc))
             return
-        identity = self.host.runtime.identity()
-        config = self.storage.workspace_config(identity)
-        config.update(
-            {
-                "instructions": instructions[:32_000],
-                "custom_tools": custom_tools,
-                "context_policy": config.get("context_policy", "automatic"),
-            }
-        )
-        self.storage.save_workspace_config(identity, workspace, config)
-        self.sync_workspace_config(identity, config)
+
+        def update(config: dict[str, object]) -> None:
+            config["instructions"] = instructions[:32_000]
+            config["custom_tools"] = custom_tools
+            config.setdefault("context_policy", "automatic")
+
+        self.update_workspace_config(update)
         self.host.set_status("Workspace configuration saved")
 
     def set_web_tools(self, enabled: bool) -> None:
         """Turn the documentation tools (web_search, fetch_url) on or off for this workspace;
         they are off by default and offered only in Agent mode (plan 5.4)."""
-        self._update_workspace_config(
-            {"web_tools": bool(enabled)},
-            "Documentation tools enabled for Agent sessions"
-            if enabled
-            else "Documentation tools disabled",
-        )
+        if self.update_workspace_config(lambda config: config.update(web_tools=bool(enabled))):
+            self.host.settingsChanged.emit()
+            self.host.set_status(
+                "Documentation tools enabled for Agent sessions"
+                if enabled
+                else "Documentation tools disabled"
+            )
 
     def save_unredacted_paths(self, text: str) -> None:
         """Files whose tool results reach the model without secret redaction: a per-file user
@@ -539,19 +519,28 @@ class SettingsService(QObject):
                 "Too many paths", f"List at most {MAX_UNREDACTED_PATHS} files."
             )
             return
-        self._update_workspace_config({"unredacted_paths": paths}, "Redaction exceptions saved")
+        if self.update_workspace_config(lambda config: config.update(unredacted_paths=paths)):
+            self.host.settingsChanged.emit()
+            self.host.set_status("Redaction exceptions saved")
 
-    def _update_workspace_config(self, values: dict[str, object], status: str) -> None:
+    def update_workspace_config(
+        self, mutate: Callable[[dict[str, object]], None], *, sync: bool = True
+    ) -> bool:
+        """Apply ``mutate`` to the selected workspace's saved configuration and save it.
+
+        ``sync`` also sends the gateway's keys to the gateway; policy setup bookkeeping turns
+        it off. False when no workspace is selected.
+        """
         workspace = self.host.runtime.workspace_path
         if not workspace:
-            return
+            return False
         identity = self.host.runtime.identity()
         config = self.storage.workspace_config(identity)
-        config.update(values)
+        mutate(config)
         self.storage.save_workspace_config(identity, workspace, config)
-        self.sync_workspace_config(identity, config)
-        self.host.settingsChanged.emit()
-        self.host.set_status(status)
+        if sync:
+            self.sync_workspace_config(identity, config)
+        return True
 
     def workspace_configuration(self) -> dict[str, Any]:
         if not self.host.runtime.workspace_path:
