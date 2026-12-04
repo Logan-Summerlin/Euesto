@@ -168,13 +168,17 @@ def _read(
     return f"{header}\n{output}" if output else header
 
 
+def coverage_percent(covered: int, size: int) -> int:
+    """The rounded share of ``size`` bytes that ``covered`` bytes are (0 for an empty file)."""
+    if size <= 0:
+        return 0
+    return min(100, (max(0, covered) * 100 + size // 2) // size)
+
+
 def _coverage_share(coverage: dict[str, Any]) -> str:
-    covered = max(0, int(coverage.get("covered_bytes") or 0))
-    size = max(0, int(coverage.get("size_bytes") or 0))
-    if size == 0:
-        return "0% covered"
-    percent = min(100, (covered * 100 + size // 2) // size)
-    return f"{percent}% covered"
+    covered = int(coverage.get("covered_bytes") or 0)
+    size = int(coverage.get("size_bytes") or 0)
+    return f"{coverage_percent(covered, size)}% covered"
 
 
 def _coverage_diagnostic(data: dict[str, Any]) -> str:

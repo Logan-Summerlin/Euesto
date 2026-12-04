@@ -298,15 +298,20 @@ def needs_cache_breakpoints(model: str) -> bool:
     return model.strip().casefold().startswith(CACHE_CONTROL_MODEL_PREFIXES)
 
 
+def system_prefix_length(messages: list[dict[str, Any]]) -> int:
+    """How many leading messages are system messages (the cache-stable prefix)."""
+    length = 0
+    while length < len(messages) and messages[length].get("role") == "system":
+        length += 1
+    return length
+
+
 def with_cache_breakpoints(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Copies of ``messages`` with breakpoints at the end of the leading system messages (the
     agent prompt and session context) and on the newest message. The stored history is never
     modified, so it stays byte-stable between turns."""
     marked = list(messages)
-    prefix_end = 0
-    while prefix_end < len(marked) and marked[prefix_end].get("role") == "system":
-        prefix_end += 1
-    for index in {prefix_end - 1, len(marked) - 1}:
+    for index in {system_prefix_length(marked) - 1, len(marked) - 1}:
         if index < 0:
             continue
         message = marked[index]

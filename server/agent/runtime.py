@@ -13,7 +13,7 @@ from typing import Any
 
 from server.executor import ExecutorClient
 from server.extensions.skills import render_skill_context
-from server.openrouter.agent import AgentTurn, agent_turn, tool_schemas
+from server.openrouter.agent import AgentTurn, agent_turn, system_prefix_length, tool_schemas
 from server.openrouter.errors import REASONING_EFFORT_REJECTED, ProviderError
 from shared.investigation import INVESTIGATION_CALL_LIMIT, InvestigationResult
 from shared.permissions import (
@@ -38,6 +38,7 @@ from shared.tools import (
 from .approvals import ApprovalCoordinator, ApprovalTimeoutError
 from .arguments import ArgumentError, parse_call_arguments, validate_arguments
 from .budgets import (
+    STANDARD_CODING_PROFILE,
     WIND_DOWN_WARNING_SHARE,
     BudgetExceededError,
     BudgetProfile,
@@ -50,7 +51,13 @@ from .investigation import RepositoryInvestigation
 from .plan import PlanError, PlanState
 from .prompts import PROMPT_VERSION, agent_prompt
 from .redaction import Redactor
-from .results import READ_OVERHEAD_BYTES, bound_text, format_error, format_tool_result
+from .results import (
+    READ_OVERHEAD_BYTES,
+    bound_text,
+    coverage_percent,
+    format_error,
+    format_tool_result,
+)
 from .session_context import (
     HANDOFF_HEADER,
     MAX_AGENTS_MD_BYTES,
@@ -473,7 +480,7 @@ class AgentRuntime:
             request.mode, web=agent and request.workspace_config.get("web_tools") is True
         )
         bash_description = agent and bash_can_prompt(request.approval_policy, network=network)
-        plan_key = request.session_id or f"run:{run_id}"
+        plan_key = session_key(request, run_id)
         return RunState(
             offered,
             network,
@@ -594,15 +601,7 @@ class AgentRuntime:
             while True:
                 if self.pause_requested(run_id):
                     self._save_snapshot(run_id, request, messages, visible, budget, True)
-                    await self.append(
-                        run_id,
-                        "run.paused",
-                        {
-                            "reason": "user.requested",
-                            "resumable": True,
-                            "budget": budget.snapshot(),
-                        },
-                    )
+                    await self._pause(run_id, "user.requested", budget)
                     return
                 # Steering joins between turns only, after every tool result of the last turn.
                 queue = self._steering.get(run_id)
@@ -635,16 +634,12 @@ class AgentRuntime:
                         raise
                     # The snapshot holds the messages before this turn, so a resume retries it.
                     self._save_snapshot(run_id, request, messages, visible, budget, True)
-                    await self.append(
+                    await self._pause(
                         run_id,
-                        "run.paused",
-                        {
-                            "reason": "provider_error",
-                            "resumable": True,
-                            "code": exc.code,
-                            "message": str(exc)[:2000],
-                            "budget": budget.snapshot(),
-                        },
+                        "provider_error",
+                        budget,
+                        code=exc.code,
+                        message=str(exc)[:2000],
                     )
                     return
                 budget.add_usage(turn.usage, check=False)
@@ -662,15 +657,11 @@ class AgentRuntime:
                         await self.append(run_id, "loop.note", {"kind": "empty_reply"})
                         continue
                     self._save_turn(run_id, request, messages, visible, budget, True)
-                    await self.append(
+                    await self._pause(
                         run_id,
-                        "run.paused",
-                        {
-                            "reason": "empty_reply",
-                            "resumable": True,
-                            "message": "The model returned empty replies twice in a row.",
-                            "budget": budget.snapshot(),
-                        },
+                        "empty_reply",
+                        budget,
+                        message="The model returned empty replies twice in a row.",
                     )
                     return
                 state.empty_replies = 0
@@ -829,31 +820,28 @@ class AgentRuntime:
         summary = ""
         usage: dict[str, Any] = {}
         if summarize:
-            request_text = WIND_DOWN_REQUEST.format(why=why[0].upper() + why[1:])
-            if plan_text:
-                request_text += f"\nCurrent plan (from update_plan):\n{plan_text}"
-            candidate = [*messages, {"role": "user", "content": request_text}]
+            prompt = WIND_DOWN_REQUEST.format(why=why[0].upper() + why[1:]) + plan_note(
+                plan_text
+            )
             try:
-                turn = await self._model_turn(
+                turn = await self._summary_turn(
                     run_id,
                     request,
                     api_key,
-                    candidate,
-                    allowed_tools=set(),
-                    max_tokens=SUMMARY_MAX_TOKENS,
-                    reasoning_effort="low" if request.reasoning_effort else None,
+                    messages,
+                    prompt,
+                    budget,
                     turn_timeout=max(10.0, budget.remaining_wall_seconds),
                 )
             except ProviderError:
                 turn = None
             if turn is not None:
                 usage = dict(turn.usage)
-                budget.add_usage(turn.usage, check=False)
                 summary = str(turn.content or "").strip()
                 if summary:
                     # Tool calls are forbidden here; drop any a model sent anyway, so the
                     # history stays valid for a continuation.
-                    messages.append(candidate[-1])
+                    messages.append({"role": "user", "content": prompt})
                     messages.append(
                         {
                             key: value
@@ -876,19 +864,50 @@ class AgentRuntime:
         transcript = [*visible, {"role": "assistant", "content": display}]
         self._save_turn(run_id, request, messages, transcript, budget, True)
         budget_pause = reason != "no_progress"
+        await self._pause(
+            run_id,
+            "budget" if budget_pause else reason,
+            budget,
+            budget_name=reason if budget_pause else None,
+            continuation="new_budget" if budget_pause else "resume",
+            staged_changes=run_mutated,
+            plan=state.plan.to_dict() if not state.plan.empty else None,
+        )
+
+    async def _pause(self, run_id: str, reason: str, budget: RunBudget, **details: Any) -> None:
+        """Journal a resumable ``run.paused`` with ``details`` beside the reason."""
         await self.append(
             run_id,
             "run.paused",
-            {
-                "reason": "budget" if budget_pause else reason,
-                "budget_name": reason if budget_pause else None,
-                "resumable": True,
-                "continuation": "new_budget" if budget_pause else "resume",
-                "staged_changes": run_mutated,
-                "budget": budget.snapshot(),
-                "plan": state.plan.to_dict() if not state.plan.empty else None,
-            },
+            {"reason": reason, "resumable": True, **details, "budget": budget.snapshot()},
         )
+
+    async def _summary_turn(
+        self,
+        run_id: str,
+        request: AgentRunRequest,
+        api_key: str,
+        messages: list[Message],
+        prompt: str,
+        budget: RunBudget,
+        *,
+        turn_timeout: float | None = None,
+    ) -> AgentTurn:
+        """One tool-free turn after ``messages`` that answers ``prompt`` (a wind-down summary
+        or a compaction handoff). Its usage is charged without a check: the response is paid
+        for, and the caller enforces the limits before its next step."""
+        turn = await self._model_turn(
+            run_id,
+            request,
+            api_key,
+            [*messages, {"role": "user", "content": prompt}],
+            allowed_tools=set(),
+            max_tokens=SUMMARY_MAX_TOKENS,
+            reasoning_effort="low" if request.reasoning_effort else None,
+            turn_timeout=turn_timeout,
+        )
+        budget.add_usage(turn.usage, check=False)
+        return turn
 
     async def _model_turn(
         self,
@@ -985,8 +1004,8 @@ class AgentRuntime:
         self, run_id: str, request: AgentRunRequest, turn: AgentTurn, budget: RunBudget
     ) -> None:
         """Journal one turn's usage and classify any prompt-cache miss."""
-        session_key = request.session_id or f"run:{run_id}"
-        previous = self._last_turn.get(session_key)
+        key = session_key(request, run_id)
+        previous = self._last_turn.get(key)
         now = time.monotonic()
         model_and_mode = f"{request.model}|{request.mode}"
         expected = self._expected_miss.pop(run_id, None)
@@ -1030,18 +1049,18 @@ class AgentRuntime:
                 },
             )
         prompt_tokens = int(turn.usage.get("prompt_tokens") or 0)
-        self._last_turn[session_key] = TurnRecord(
+        self._last_turn[key] = TurnRecord(
             prompt_tokens,
             turn.provider or (previous.provider if previous else None),
             model_and_mode,
             now,
         )
-        self._last_turn.move_to_end(session_key)
+        self._last_turn.move_to_end(key)
         while len(self._last_turn) > MAX_TRACKED_SESSIONS:
             self._last_turn.popitem(last=False)
 
     def _session_ledger(self, request: AgentRunRequest, run_id: str) -> UsageLedger:
-        key = request.session_id or f"run:{run_id}"
+        key = session_key(request, run_id)
         ledger = self._session_usage.get(key)
         if ledger is None:
             ledger = self._session_usage[key] = UsageLedger()
@@ -1177,40 +1196,34 @@ class AgentRuntime:
         if before < trigger:
             return messages
         low = max(1_000, int(mark.effective * LOW_WATER_SHARE))
-        plan_text = self._get_state(run_id, request).plan.render()
-        plan_note = f"\n\nCurrent plan (from update_plan):\n{plan_text}" if plan_text else ""
+        plan = plan_note(self._get_state(run_id, request).plan.render())
         status_text = await self._fresh_status(run_id, request)
         status_prompt_note = (
             '\n\nFresh staged status (application-generated; use this for "Files touched"):\n'
             f"{status_text}"
         )
         status_handoff_note = f"\n\nFresh staged status (application-generated):\n{status_text}"
-        prefix_length = _prefix_length(messages)
+        prefix_length = system_prefix_length(messages)
         prefix, history = messages[:prefix_length], messages[prefix_length:]
         summary_usage: dict[str, Any] = {}
         method = "summary"
         try:
-            turn = await self._model_turn(
+            turn = await self._summary_turn(
                 run_id,
                 request,
                 api_key,
-                [
-                    *messages,
-                    {"role": "user", "content": f"{HANDOFF_REQUEST}{status_prompt_note}"},
-                ],
-                allowed_tools=set(),
-                max_tokens=SUMMARY_MAX_TOKENS,
-                reasoning_effort="low" if request.reasoning_effort else None,
+                messages,
+                f"{HANDOFF_REQUEST}{status_prompt_note}",
+                budget,
             )
             summary_usage = dict(turn.usage)
-            budget.add_usage(turn.usage, check=False)
             handoff = str(turn.content or "").strip()
             if not handoff:
                 raise ValueError("empty handoff")
             handoff_message = {
                 "role": "user",
                 "content": f"{HANDOFF_HEADER} (written by you before earlier turns were "
-                f"compacted away)\n{handoff[: SUMMARY_MAX_TOKENS * 6]}{plan_note}"
+                f"compacted away)\n{handoff[: SUMMARY_MAX_TOKENS * 6]}{plan}"
                 f"{status_handoff_note}",
             }
             room = max(500, low - estimate_message_tokens([*prefix, handoff_message]))
@@ -1220,11 +1233,11 @@ class AgentRuntime:
             body = compact_agent_context(
                 history, max(500, low - estimate_message_tokens(prefix)), summary_role="user"
             )
-            if plan_note or status_text:
+            if plan or status_text:
                 body = [
                     {
                         "role": "user",
-                        "content": f"{HANDOFF_HEADER}{plan_note}{status_handoff_note}",
+                        "content": f"{HANDOFF_HEADER}{plan}{status_handoff_note}",
                     },
                     *body,
                 ]
@@ -1293,18 +1306,13 @@ class AgentRuntime:
         self, run_id: str, request: AgentRunRequest, profile: BudgetProfile, budget: RunBudget
     ) -> None:
         """Ask once per session before running a profile well above the standard budget."""
-        session_key = request.session_id or f"run:{run_id}"
-        if (
-            not requires_budget_approval(profile)
-            or session_key in self._approved_budget_sessions
-        ):
+        key = session_key(request, run_id)
+        if not requires_budget_approval(profile) or key in self._approved_budget_sessions:
             return
-        approval_id = str(uuid.uuid4())
-        await self.append(
+        decision = await self._ask(
             run_id,
-            "approval.required",
+            budget,
             {
-                "approval_id": approval_id,
                 "kind": "budget",
                 "budget_profile": profile.name,
                 "standard_profile": "coding",
@@ -1321,15 +1329,32 @@ class AgentRuntime:
                 "available_decisions": ["deny", "allow_run"],
             },
         )
-        decision = await self.approvals.wait(
-            run_id, approval_id, timeout=budget.remaining_wall_seconds
-        )
         if decision != PermissionDecision.ALLOW_RUN:
             raise RuntimeError(
                 f"Budget profile '{profile.name}' requires explicit user approval before the "
                 "session can run."
             )
-        self._approved_budget_sessions.add(session_key)
+        self._approved_budget_sessions.add(key)
+
+    async def _ask(
+        self,
+        run_id: str,
+        budget: RunBudget,
+        payload: dict[str, Any],
+        tool_request: ToolRequest | None = None,
+        workspace_id: str | None = None,
+    ) -> PermissionDecision:
+        """Journal ``approval.required`` and wait for the user's decision, bounded by the run's
+        remaining wall time. A tool request makes the approval eligible for a saved rule."""
+        approval_id = str(uuid.uuid4())
+        await self.append(run_id, "approval.required", {"approval_id": approval_id, **payload})
+        return await self.approvals.wait(
+            run_id,
+            approval_id,
+            tool_request,
+            workspace_id,
+            timeout=budget.remaining_wall_seconds,
+        )
 
     async def _execute_parallel_group(
         self,
@@ -1351,9 +1376,11 @@ class AgentRuntime:
         buffers: list[list[Message]] = [[] for _ in group]
         cap = profile.result_cap("read") - READ_OVERHEAD_BYTES
         first_by_key: dict[tuple[Any, ...], str] = {}
-        scheduled: list[tuple[dict[str, Any], list[Message]]] = []
+        scheduled: list[tuple[dict[str, Any], list[Message], dict[str, Any] | None]] = []
 
-        async def run_one(raw_call: dict[str, Any], buffer: list[Message]) -> bool:
+        async def run_one(
+            raw_call: dict[str, Any], buffer: list[Message], parsed: dict[str, Any] | None
+        ) -> bool:
             async with limiter:
                 return await self._execute_tool_call(
                     run_id,
@@ -1364,6 +1391,7 @@ class AgentRuntime:
                     profile,
                     track_active=False,
                     output_truncated=output_truncated,
+                    arguments=parsed,
                 )
 
         for raw_call, buffer in zip(group, buffers, strict=True):
@@ -1379,12 +1407,12 @@ class AgentRuntime:
                 except ArgumentError:
                     parsed = None
                 if parsed is not None:
-                    key = _read_dedup_key(parsed, cap)
+                    key = read_key(parsed, cap)
                     duplicate_of = first_by_key.get(key)
                     if duplicate_of is None:
                         first_by_key[key] = request_id
             if duplicate_of is None:
-                scheduled.append((raw_call, buffer))
+                scheduled.append((raw_call, buffer, parsed))
                 continue
             path = str((parsed or {}).get("path") or "")
             buffer.append(
@@ -1399,7 +1427,7 @@ class AgentRuntime:
                 "read.duplicate_batch",
                 {"path": path, "request_id": request_id, "duplicate_of": duplicate_of},
             )
-        await asyncio.gather(*(run_one(raw_call, buffer) for raw_call, buffer in scheduled))
+        await asyncio.gather(*(run_one(*item) for item in scheduled))
         return buffers
 
     async def _execute_tool_call(
@@ -1413,8 +1441,13 @@ class AgentRuntime:
         *,
         track_active: bool = True,
         output_truncated: bool = False,
+        arguments: dict[str, Any] | None = None,
     ) -> bool:
-        """Run one model tool call and append its result; return whether it staged changes."""
+        """Run one model tool call and append its result; return whether it staged changes.
+
+        ``arguments`` are the call's already parsed and validated arguments, when the caller
+        has them (a batch of reads); otherwise they are parsed and validated here.
+        """
         request_id, name, raw_arguments = parse_tool_call(raw_call)
         state = self._get_state(run_id, request)
         if name not in state.offered:
@@ -1454,10 +1487,11 @@ class AgentRuntime:
             )
             return False
         try:
-            arguments = parse_call_arguments(
-                name, raw_arguments, output_truncated=output_truncated
-            )
-            validate_arguments(name, self._schema(state, name), arguments)
+            if arguments is None:
+                arguments = parse_call_arguments(
+                    name, raw_arguments, output_truncated=output_truncated
+                )
+                validate_arguments(name, self._schema(state, name), arguments)
         except ArgumentError as exc:
             error = format_error("tool.invalid_arguments", str(exc))
             messages.append(
@@ -1667,12 +1701,10 @@ class AgentRuntime:
     ) -> bool:
         """Ask for one URL off the documentation allowlist or with a query string. No saved
         rule or approval tier answers this prompt, and the answer covers this URL only."""
-        approval_id = str(uuid.uuid4())
-        await self.append(
+        decision = await self._ask(
             run_id,
-            "approval.required",
+            budget,
             {
-                "approval_id": approval_id,
                 "kind": "url",
                 "tool": "fetch_url",
                 "request_id": request_id,
@@ -1683,9 +1715,6 @@ class AgentRuntime:
                 else "the URL has a query string",
                 "available_decisions": ["deny", "allow_once"],
             },
-        )
-        decision = await self.approvals.wait(
-            run_id, approval_id, timeout=budget.remaining_wall_seconds
         )
         return decision in {PermissionDecision.ALLOW_ONCE, PermissionDecision.ALLOW_RUN}
 
@@ -1854,7 +1883,15 @@ class AgentRuntime:
         )
         text = await self._redact(run_id, request_id, name, arguments, text)
         if name == "read" and result.ok:
-            text = self._unchanged_read(run_id, request_id, arguments, result, text, coverage)
+            text = self._unchanged_read(
+                run_id,
+                request_id,
+                arguments,
+                result,
+                text,
+                coverage,
+                cap=profile.result_cap("read") - READ_OVERHEAD_BYTES,
+            )
         cap = profile.result_cap(name)
         bounded, clipped = bound_text(text, cap)
         if clipped:
@@ -1879,13 +1916,12 @@ class AgentRuntime:
         result: ToolResult,
         text: str,
         coverage: dict[str, Any] | None = None,
+        *,
+        cap: int = STANDARD_CODING_PROFILE.read_result_bytes - READ_OVERHEAD_BYTES,
     ) -> str:
         """A one-line note when the same range, unchanged, is still in the live context."""
         reads = self._reads.setdefault(run_id, {})
-        key = tuple(
-            arguments.get(field)
-            for field in ("path", "start_line", "end_line", "offset", "max_bytes")
-        )
+        key = read_key(arguments, cap)
         digest = str(result.data.get("sha256") or "")
         earlier = reads.get(key)
         if (
@@ -1919,9 +1955,7 @@ class AgentRuntime:
         )
         if decision != PermissionDecision.ASK:
             return decision
-        approval_id = str(uuid.uuid4())
         payload: dict[str, Any] = {
-            "approval_id": approval_id,
             "kind": "tool",
             "tool": tool_request.tool,
             "arguments": tool_request.arguments,
@@ -1942,14 +1976,7 @@ class AgentRuntime:
                     "network": "registries" if state.network else "none",
                 }
             )
-        await self.append(run_id, "approval.required", payload)
-        decision = await self.approvals.wait(
-            run_id,
-            approval_id,
-            tool_request,
-            request.workspace_id,
-            budget.remaining_wall_seconds,
-        )
+        decision = await self._ask(run_id, budget, payload, tool_request, request.workspace_id)
         if decision == PermissionDecision.ALLOW_RUN:
             rule = rule_from_request(
                 tool_request,
@@ -2212,15 +2239,8 @@ def _mark_payload(mark: HighWater) -> dict[str, Any]:
     }
 
 
-def _prefix_length(messages: list[Message]) -> int:
-    length = 0
-    while length < len(messages) and messages[length].get("role") == "system":
-        length += 1
-    return length
-
-
 def _leading_system(messages: list[Message]) -> list[Message]:
-    return messages[: _prefix_length(messages)]
+    return messages[: system_prefix_length(messages)]
 
 
 def _history_without_context(messages: list[Message]) -> list[Message]:
@@ -2233,7 +2253,9 @@ def _history_without_context(messages: list[Message]) -> list[Message]:
             history.append(dict(item))
             continue
         content = str(item.get("content") or "")
-        if index < _prefix_length(messages) or content.startswith(LEGACY_CONTEXT_PREFIXES):
+        if index < system_prefix_length(messages) or content.startswith(
+            LEGACY_CONTEXT_PREFIXES
+        ):
             continue
         history.append({"role": "user", "content": f"CONTEXT NOTE: {content}"})
     return history
@@ -2272,7 +2294,7 @@ def _fill_expected_hash(
     arguments["expected_sha256"] = known.sha256
 
 
-def _read_dedup_key(arguments: dict[str, Any], cap: int) -> tuple[Any, ...]:
+def read_key(arguments: dict[str, Any], cap: int) -> tuple[Any, ...]:
     """Canonical identity of a read: an omitted or larger max_bytes is the effective cap."""
     max_bytes = arguments.get("max_bytes")
     if not isinstance(max_bytes, int) or isinstance(max_bytes, bool):
@@ -2351,12 +2373,6 @@ def _enrich_shrink_coverage(result: ToolResult, record: SeenFile | None) -> None
     )
 
 
-def _coverage_percent(covered: int, size: int) -> int:
-    if size <= 0:
-        return 100
-    return min(100, (covered * 100 + size // 2) // size)
-
-
 def _read_view(
     arguments: dict[str, Any],
     data: dict[str, Any],
@@ -2401,7 +2417,7 @@ def _unchanged_note(path: str, tool_call_id: str, view: dict[str, Any] | None) -
         return f"{prefix} use that result."
     if view.get("complete"):
         return f"{prefix} that result covered the whole file (full coverage)."
-    share = _coverage_percent(
+    share = coverage_percent(
         int(view.get("covered_bytes") or 0), int(view.get("size_bytes") or 0)
     )
     note = (
@@ -2417,6 +2433,16 @@ def _unchanged_note(path: str, tool_call_id: str, view: dict[str, Any] | None) -
 
 def _fallback_state(run_id: str) -> RunState:
     return RunState(frozenset(), False, False, Redactor(), PlanState(), f"run:{run_id}")
+
+
+def plan_note(plan_text: str) -> str:
+    """The session plan appended to a summary request or a compaction handoff."""
+    return f"\n\nCurrent plan (from update_plan):\n{plan_text}" if plan_text else ""
+
+
+def session_key(request: AgentRunRequest, run_id: str) -> str:
+    """The key of a run's session: its session id, or the run itself for a one-off run."""
+    return request.session_id or f"run:{run_id}"
 
 
 def _fill_missing_results(messages: list[Message]) -> None:
