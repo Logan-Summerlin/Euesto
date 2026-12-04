@@ -441,6 +441,7 @@ def commands(tier: str) -> list[tuple[str, list[str]]]:
                     "server",
                     "shared",
                     "executor",
+                    "runner",
                     "egress",
                     "tests",
                     "scripts",

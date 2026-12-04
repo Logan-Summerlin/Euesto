@@ -41,6 +41,19 @@ def test_validation_commands_use_explicit_tiers_and_active_python() -> None:
     assert "collect" not in [name for name, _ in commands]
 
 
+def test_the_compile_tier_covers_every_python_tree_in_the_repository() -> None:
+    [(name, command)] = validate.commands("compile")
+    assert name == "compile"
+    compiled = set(command[command.index("-q") + 1 :])
+    trees = {
+        path.name
+        for path in ROOT.iterdir()
+        if path.is_dir() and not path.name.startswith(".") and any(path.rglob("*.py"))
+    }
+    trees |= {path.name for path in ROOT.glob("*.py")}
+    assert trees <= compiled, sorted(trees - compiled)
+
+
 def test_validation_environment_keeps_qt_for_qt_children_and_no_secrets(monkeypatch) -> None:
     monkeypatch.setenv("OPENROUTER_API_KEY", "do-not-export")
     env = validate._safe_env()
