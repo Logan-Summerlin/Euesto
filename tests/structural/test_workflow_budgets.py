@@ -2,9 +2,8 @@
 
 A workflow that omits a step ceiling, the collect step, or the log artifact turns any hang into
 an anonymous job cancellation, which is how the Linux validation job lost the hardening the
-Windows release job already had (docs/TESTING.md, "Required checks"). These checks read the
-workflow files as text: the dev lock has no YAML parser, and the structural tests already scan
-files rather than load them.
+Windows release job already had (docs/TESTING.md, "Required checks"). The workflows are read
+with the same block-YAML parser as ``test_workflow_syntax.py`` (``workflow_yaml.py``).
 """
 
 from __future__ import annotations
@@ -13,9 +12,15 @@ import re
 from pathlib import Path
 
 import scripts.validate as validate
+from tests.structural.workflow_yaml import (
+    ROOT,
+    as_list,
+    minutes,
+    parse_workflow,
+    step_text,
+    workflow_files,
+)
 
-ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ROOT / ".github" / "workflows"
 # A step ceiling must leave the harness at least this much time to kill, reap, and report.
 HARNESS_MARGIN_SECONDS = 60
 # A job ceiling must leave this much time for checkout, bootstrap, and artifact uploads.
@@ -33,67 +38,19 @@ FORBIDDEN_IN_WORKFLOWS = (
 )
 
 
-def _minutes(value: str) -> int | None:
-    match = re.fullmatch(r"\s*(\d+)\s*", value)
-    return int(match.group(1)) if match else None
-
-
-def workflow_files() -> list[Path]:
-    return sorted(WORKFLOWS.glob("*.yml"))
-
-
-def parse(text: str) -> dict[str, dict]:
-    """Split a workflow into jobs, their ceiling, and their steps (the YAML subset we use)."""
+def parse(path: Path) -> dict[str, dict]:
+    """Each job's ceiling and its steps, each step as text with its own ceiling."""
     jobs: dict[str, dict] = {}
-    job: dict | None = None
-    step: dict | None = None
-    in_jobs = False
-    block_indent: int | None = None
-    for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        indent = len(raw) - len(raw.lstrip(" "))
-        if block_indent is not None:
-            if indent > block_indent:
-                continue
-            block_indent = None
-        body = raw.strip()
-        if indent == 0:
-            in_jobs = body == "jobs:"
-            job = step = None
-            continue
-        if not in_jobs:
-            continue
-        if indent == 2 and body.endswith(":"):
-            job = {"name": body[:-1], "minutes": None, "steps": []}
-            jobs[body[:-1]] = job
-            step = None
-            continue
-        if job is None:
-            continue
-        key, _, value = body.partition(":")
-        key = key.strip()
-        value = value.strip()
-        if indent == 4 and not body.startswith("- "):
-            step = None
-            if key == "timeout-minutes":
-                job["minutes"] = _minutes(value)
-            continue
-        if indent >= 6 and body.startswith("- "):
-            body = body[2:]
-            key, _, value = body.partition(":")
-            key = key.strip()
-            value = value.strip()
-            step = {"text": body, "minutes": None}
-            job["steps"].append(step)
-        if step is None:
-            continue
-        if step["text"] != body:
-            step["text"] += "\n" + body
-        if key == "timeout-minutes":
-            step["minutes"] = _minutes(value)
-        elif value in {"|", "|-", ">", ">-"}:
-            block_indent = indent
+    for name, job in (parse_workflow(path).get("jobs") or {}).items():
+        if isinstance(job, dict):
+            jobs[name] = {
+                "minutes": minutes(job.get("timeout-minutes")),
+                "steps": [
+                    {"text": step_text(step), "minutes": minutes(step.get("timeout-minutes"))}
+                    for step in as_list(job.get("steps"))
+                    if isinstance(step, dict)
+                ],
+            }
     return jobs
 
 
@@ -104,7 +61,7 @@ def tiers(step: dict) -> list[str]:
 def tiered_steps() -> list[tuple[str, str, dict]]:
     found: list[tuple[str, str, dict]] = []
     for path in workflow_files():
-        for name, job in parse(path.read_text(encoding="utf-8")).items():
+        for name, job in parse(path).items():
             for step in job["steps"]:
                 if tiers(step):
                     found.append((path.name, name, step))
@@ -140,7 +97,7 @@ def test_every_validation_step_runs_through_the_logging_wrapper() -> None:
 def test_collection_runs_before_the_pytest_tiers_in_the_same_job() -> None:
     problems = []
     for path in workflow_files():
-        for name, job in parse(path.read_text(encoding="utf-8")).items():
+        for name, job in parse(path).items():
             steps = job["steps"]
             first_tier = next(
                 (
@@ -164,8 +121,7 @@ def test_collection_runs_before_the_pytest_tiers_in_the_same_job() -> None:
 
 def test_every_tiered_workflow_uploads_its_logs_unconditionally() -> None:
     for path in workflow_files():
-        text = path.read_text(encoding="utf-8")
-        jobs = parse(text)
+        jobs = parse(path)
         if not any(tiers(step) for job in jobs.values() for step in job["steps"]):
             continue
         uploads = [
@@ -193,7 +149,7 @@ def test_every_workflow_cancels_superseded_runs() -> None:
 def test_every_job_keeps_room_below_its_ceiling() -> None:
     problems = []
     for path in workflow_files():
-        for name, job in parse(path.read_text(encoding="utf-8")).items():
+        for name, job in parse(path).items():
             if job["minutes"] is None:
                 problems.append(f"{path.name}:{name}: no job timeout-minutes")
                 continue
