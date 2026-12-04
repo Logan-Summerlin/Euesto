@@ -32,15 +32,6 @@ FAILED_FALLBACK = "Continue with read, grep, find, and ls directly."
 
 # The specific reason exploration stopped (``stop_cause``) and the documented grouping the
 # parent sees (``stop_reason``): every budget-shaped cause reports as ``budget``.
-STOP_CAUSES = (
-    "tool_calls",
-    "iterations",
-    "cost",
-    "wall_time",
-    "evidence_limit",
-    "empty_answer",
-    "provider_error",
-)
 BUDGET_STOP_CAUSES = frozenset({"tool_calls", "iterations", "cost", "wall_time"})
 
 

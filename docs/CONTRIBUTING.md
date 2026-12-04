@@ -22,7 +22,7 @@ Python code is formatted with `ruff format` (run `ruff format .` before committi
 
 The thirteen public tools are defined in three places that must agree:
 
-1. `shared/tools.py` — public names, request/result protocol, tool sets (`EXECUTOR_TOOLS`, `PLAN_TOOLS`, `READ_TOOLS`, `MUTATION_TOOLS`, `STAGED_EDIT_TOOLS`, `PARALLEL_SAFE_TOOLS`), and publish data structures;
+1. `shared/tools.py` — public names, request/result protocol, tool sets (`EXECUTOR_TOOLS`, `PLAN_TOOLS`, `READ_TOOLS`, `MUTATION_TOOLS`, `PARALLEL_SAFE_TOOLS`), and publish data structures;
 2. `server/openrouter/agent.py` — model-facing JSON schemas and Plan/Agent tool selection;
 3. `executor/app.py` — dispatch to the real implementations.
 

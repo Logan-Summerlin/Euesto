@@ -173,7 +173,7 @@ class HighWater:
 
 @dataclass(slots=True)
 class RunState:
-    """Per-run facts fixed at start (tool shape, network) and the loop's own bookkeeping."""
+    """Per-run facts fixed at start (offered tools, network) and the loop's own bookkeeping."""
 
     offered: frozenset[str]
     network: bool
@@ -181,7 +181,6 @@ class RunState:
     redactor: Redactor
     plan: PlanState
     plan_key: str
-    tool_shape: str
     warned: bool = False
     empty_replies: int = 0
     idle_turns: int = 0
@@ -474,9 +473,6 @@ class AgentRuntime:
             request.mode, web=agent and request.workspace_config.get("web_tools") is True
         )
         bash_description = agent and bash_can_prompt(request.approval_policy, network=network)
-        shape = hashlib.sha256(
-            json.dumps([sorted(offered), bash_description]).encode("utf-8")
-        ).hexdigest()[:12]
         plan_key = request.session_id or f"run:{run_id}"
         return RunState(
             offered,
@@ -485,7 +481,6 @@ class AgentRuntime:
             Redactor.from_workspace_config(request.workspace_config),
             PlanState.from_dict(self.plan_loader(plan_key)),
             plan_key,
-            shape,
             effort=request.reasoning_effort,
         )
 
@@ -1754,25 +1749,14 @@ class AgentRuntime:
         if name == "read" and data.get("path") and data.get("sha256"):
             path = str(data["path"])
             digest = str(data["sha256"])
-            raw_size = data.get("size_bytes")
-            if isinstance(raw_size, bool) or not isinstance(raw_size, int):
-                # Older/partial result shapes: a no-range, untruncated read is a whole read.
-                whole = (
-                    not data.get("truncated")
-                    and "start_line" not in arguments
-                    and "end_line" not in arguments
-                    and "offset" not in arguments
-                )
-                seen[path] = SeenFile(digest, _int_field(data, "content_bytes"), [], whole)
-                return
-            size = max(0, raw_size)
+            size = _int_field(data, "size_bytes")
             record = seen.get(path)
             if record is None or record.sha256 != digest:
                 record = SeenFile(digest, size)
             else:
                 record.size_bytes = size
             offset = _int_field(data, "byte_offset")
-            consumed = _consumed_bytes(data, arguments, size)
+            consumed = _int_field(data, "consumed_bytes")
             record.covered = _merge_coverage(record.covered, offset, offset + consumed, size)
             record.complete = _coverage_complete(record.covered, size)
             seen[path] = record
@@ -2301,23 +2285,6 @@ def _int_field(data: dict[str, Any], name: str) -> int:
     return max(0, value)
 
 
-def _consumed_bytes(data: dict[str, Any], arguments: dict[str, Any], size: int) -> int:
-    """The exact bytes a read consumed, tolerant of older result shapes in tests."""
-    value = data.get("consumed_bytes")
-    if isinstance(value, int) and not isinstance(value, bool):
-        return max(0, value)
-    content = data.get("content_bytes")
-    if isinstance(content, int) and not isinstance(content, bool):
-        return max(0, content)
-    if (
-        not data.get("truncated")
-        and "start_line" not in arguments
-        and "offset" not in arguments
-    ):
-        return size
-    return 0
-
-
 def _merge_coverage(
     covered: list[tuple[int, int]], start: int, end: int, size: int
 ) -> list[tuple[int, int]]:
@@ -2441,7 +2408,7 @@ def _unchanged_note(path: str, tool_call_id: str, view: dict[str, Any] | None) -
 
 
 def _fallback_state(run_id: str) -> RunState:
-    return RunState(frozenset(), False, False, Redactor(), PlanState(), f"run:{run_id}", "")
+    return RunState(frozenset(), False, False, Redactor(), PlanState(), f"run:{run_id}")
 
 
 def _fill_missing_results(messages: list[Message]) -> None:

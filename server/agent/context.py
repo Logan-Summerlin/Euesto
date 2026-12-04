@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
+# The newest messages compaction never bounds or removes.
+KEEP_RECENT_MESSAGES = 4
+
 
 def estimate_message_tokens(messages: list[dict[str, Any]]) -> int:
     """Conservative provider-agnostic estimate that includes tool metadata."""
@@ -14,7 +17,6 @@ def compact_agent_context(
     messages: list[dict[str, Any]],
     max_tokens: int,
     *,
-    keep_recent: int = 4,
     summary_role: str = "system",
 ) -> list[dict[str, Any]]:
     """Bound old tool output without breaking assistant/tool-call protocol pairs.
@@ -26,7 +28,7 @@ def compact_agent_context(
         return [dict(item) for item in messages]
 
     compacted = [dict(item) for item in messages]
-    protected_from = max(0, len(compacted) - keep_recent)
+    protected_from = max(0, len(compacted) - KEEP_RECENT_MESSAGES)
     summaries: list[str] = []
     for index, message in enumerate(compacted):
         calls = message.get("tool_calls")
@@ -79,7 +81,7 @@ def compact_agent_context(
     removed = 0
     index = 0
     while estimate_message_tokens(compacted) > max_tokens and index < max(
-        0, len(compacted) - keep_recent
+        0, len(compacted) - KEEP_RECENT_MESSAGES
     ):
         message = compacted[index]
         if message.get("role") == "system":
@@ -100,7 +102,7 @@ def compact_agent_context(
             summaries.append(_assistant_summary(message))
             del compacted[index:end]
             removed += end - index
-            protected_from = max(0, len(compacted) - keep_recent)
+            protected_from = max(0, len(compacted) - KEEP_RECENT_MESSAGES)
             continue
         if message.get("role") in {"user", "assistant"}:
             summaries.append(
@@ -108,7 +110,7 @@ def compact_agent_context(
             )
             del compacted[index]
             removed += 1
-            protected_from = max(0, len(compacted) - keep_recent)
+            protected_from = max(0, len(compacted) - KEEP_RECENT_MESSAGES)
             continue
         index += 1
 

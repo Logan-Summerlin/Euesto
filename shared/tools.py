@@ -39,9 +39,6 @@ PLAN_EXECUTOR_TOOLS = INVESTIGATION_TOOLS
 # Read-only tools: never prompt (fetch_url prompts only for URLs off its allowlist).
 READ_TOOLS = PLAN_TOOLS | {"status"} | WEB_TOOLS
 MUTATION_TOOLS = frozenset({"write", "edit", "apply_patch", "bash"})
-# File edits confined to staging: checkpointed, reversible, previewable as diffs, and still gated
-# by publication approval. Bash is a mutation too but its effects are broader and harder to preview.
-STAGED_EDIT_TOOLS = frozenset({"write", "edit", "apply_patch"})
 # Independent, side-effect-free executor calls that a turn may run concurrently. Investigation
 # is read-only too, but it drives a nested model loop against the shared parent budget, so it
 # stays serialized with the mutations.

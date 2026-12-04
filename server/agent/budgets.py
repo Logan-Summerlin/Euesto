@@ -160,14 +160,8 @@ class RunBudget:
         ``check=False`` records a response that was already paid for without discarding it;
         the caller then enforces the limits before its next step.
         """
-        prompt = max(
-            0,
-            optional_int(usage.get("prompt_tokens", usage.get("input_tokens"))) or 0,
-        )
-        completion = max(
-            0,
-            optional_int(usage.get("completion_tokens", usage.get("output_tokens"))) or 0,
-        )
+        prompt = max(0, optional_int(usage.get("prompt_tokens")) or 0)
+        completion = max(0, optional_int(usage.get("completion_tokens")) or 0)
         cached = max(0, optional_int(usage.get("cached_tokens")) or 0)
         cache_write = max(0, optional_int(usage.get("cache_write_tokens")) or 0)
         reasoning = max(0, optional_int(usage.get("reasoning_tokens")) or 0)

@@ -398,10 +398,8 @@ def test_agent_payload_offers_tools_by_mode_and_honours_an_empty_allow_list() ->
     assert names(agent_payload("m", [], "agent", allowed_tools={"read"})) == {"read"}
     synthesis = agent_payload("m", [], "plan", allowed_tools=set())
     assert synthesis["tool_choice"] == "none" and names(synthesis) == names(plan)
-    web = agent_payload(
-        "m", [], "agent", offered_tools={"read", "web_search", "fetch_url"}, stream=False
-    )
-    assert names(web) == {"read", "web_search", "fetch_url"} and web["stream"] is False
+    web = agent_payload("m", [], "agent", offered_tools={"read", "web_search", "fetch_url"})
+    assert names(web) == {"read", "web_search", "fetch_url"} and web["stream"] is True
 
 
 def test_approval_endpoint_reports_bad_json_and_unknown_decisions_as_422(

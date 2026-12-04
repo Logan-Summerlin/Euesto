@@ -239,7 +239,6 @@ LOCAL_TOOL_SCHEMAS = [
         ["url"],
     ),
 ]
-SCHEMAS_BY_NAME = {item["function"]["name"]: item for item in LOCAL_TOOL_SCHEMAS}
 
 # Providers whose prompt caching needs explicit cache_control breakpoints, matched by model-id
 # prefix. Every other provider caches automatically (OpenAI, DeepSeek, Gemini implicit
@@ -332,7 +331,6 @@ def agent_payload(
     session_id: str | None = None,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
-    stream: bool = True,
 ) -> dict[str, Any]:
     """The request body for one turn.
 
@@ -353,7 +351,7 @@ def agent_payload(
         else messages,
         "tools": offered,
         "tool_choice": "auto" if tools else "none",
-        "stream": stream,
+        "stream": True,
         "usage": {"include": True},
         # Never set provider.order: a manual order disables sticky routing.
         "provider": provider_routing(provider_preferences or {}),

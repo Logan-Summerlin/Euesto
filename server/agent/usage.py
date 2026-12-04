@@ -17,15 +17,6 @@ from .budgets import usage_ratios
 
 CACHE_LIFETIME_SECONDS = 300
 MISS_TOLERANCE = 0.9
-MISS_CAUSES = (
-    "first_turn",
-    "compaction",
-    "session_context_changed",
-    "idle",
-    "provider_switch",
-    "model_or_mode_switch",
-    "unexpected",
-)
 MAX_TRACKED_SESSIONS = 256
 
 

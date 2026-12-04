@@ -69,6 +69,8 @@ class ScriptedExecutor:
                     "path": request.arguments["path"],
                     "sha256": self.file_hash,
                     "size_bytes": self.read_bytes,
+                    "content_bytes": len(text),
+                    "consumed_bytes": len(text),
                     "start_line": 1,
                     "end_line": 1,
                     "line_count": 1,
@@ -641,7 +643,8 @@ def test_the_gateway_fills_the_last_seen_hash_into_edits(monkeypatch) -> None:
     run(
         monkeypatch,
         [
-            tools_turn(call("r1", "read", {"path": "a", "start_line": 1, "end_line": 5})),
+            # Ten of the file's 100 bytes: a partial read.
+            tools_turn(call("r1", "read", {"path": "a", "max_bytes": 10})),
             tools_turn(call("e1", "edit", {"path": "a", "old_str": "o", "new_str": "n"})),
             tools_turn(call("w1", "write", {"path": "a", "content": "x"})),
             final_turn(),

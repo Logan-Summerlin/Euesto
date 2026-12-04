@@ -63,7 +63,7 @@ def test_final_agent_turn_emits_response_before_completion_and_persists_it(monke
             content="Task complete.",
             tool_calls=(),
             message={"role": "assistant", "content": "Task complete."},
-            usage={"input_tokens": 12, "output_tokens": 4, "total_tokens": 16},
+            usage={"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
         )
 
     monkeypatch.setattr(runtime_module, "agent_turn", fake_agent_turn)

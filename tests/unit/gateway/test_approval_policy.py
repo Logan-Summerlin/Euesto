@@ -20,7 +20,7 @@ from shared.permissions import (
     resolve_permission,
 )
 from shared.requests import AgentRunRequest
-from shared.tools import MUTATION_TOOLS, READ_TOOLS, STAGED_EDIT_TOOLS, ToolRequest, ToolResult
+from shared.tools import MUTATION_TOOLS, READ_TOOLS, ToolRequest, ToolResult
 
 ARGUMENTS = {
     "read": {"path": "a.txt"},
@@ -47,7 +47,6 @@ def _decision(
 def test_policies_are_ordered_and_sandbox_replaces_accept_edits() -> None:
     assert APPROVAL_POLICIES == ("prompt", "sandbox", "auto")
     assert "accept_edits" not in APPROVAL_POLICIES
-    assert STAGED_EDIT_TOOLS < MUTATION_TOOLS and "bash" not in STAGED_EDIT_TOOLS
 
 
 @pytest.mark.parametrize("network", [False, True])
@@ -58,7 +57,7 @@ def test_policy_matrix(tool: str, network: bool) -> None:
     )
     if tool in READ_TOOLS:
         assert prompt == sandbox == auto == PermissionDecision.ALLOW_RUN
-    elif tool in STAGED_EDIT_TOOLS:
+    elif tool in MUTATION_TOOLS - {"bash"}:
         assert prompt == PermissionDecision.ASK
         assert sandbox == auto == PermissionDecision.ALLOW_RUN
     else:

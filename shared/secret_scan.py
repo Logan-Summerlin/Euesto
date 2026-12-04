@@ -59,7 +59,6 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("azure_storage_key", re.compile(r"AccountKey=[A-Za-z0-9+/]{40,}={0,2}")),
 )
-SECRET_KINDS = tuple(kind for kind, _ in SECRET_PATTERNS)
 
 
 def find_secrets(text: str) -> dict[str, int]:

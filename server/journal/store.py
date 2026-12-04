@@ -186,7 +186,6 @@ class JournalStore:
             state = event.type.removeprefix("run.") if event.type.startswith("run.") else None
             if state in {
                 "started",
-                "waiting",
                 "paused",
                 "resumed",
                 "cancelled",
