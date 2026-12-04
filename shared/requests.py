@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 
 from .permissions import APPROVAL_POLICIES
+from .policy import NETWORK_MODES
 
 DEFAULT_INVESTIGATION_MODEL = "xiaomi/mimo-v2.5"
 # Hard ceiling on investigate_repository calls per parent turn; also the default budget.
@@ -24,7 +25,9 @@ WORKSPACE_CONFIG_KEYS = frozenset(
     }
 )
 MAX_WORKSPACE_CONFIG_BYTES = 128_000
-NETWORK_MODES = ("none", "registries")
+# Bounds on the conversation a chat or agent request carries.
+MAX_REQUEST_MESSAGES = 500
+MAX_REQUEST_CONTEXT_BYTES = 2_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +60,9 @@ class ChatRequest:
             raise ValueError("A model ID is required")
         if not self.messages:
             raise ValueError("At least one message is required")
-        if len(self.messages) > 500:
+        if len(self.messages) > MAX_REQUEST_MESSAGES:
             raise ValueError("Too many messages")
-        if sum(len(message.content) for message in self.messages) > 2_000_000:
+        if sum(len(message.content) for message in self.messages) > MAX_REQUEST_CONTEXT_BYTES:
             raise ValueError("Conversation context is too large")
         unknown_tools = set(self.server_tools) - {"web_search", "web_fetch", "datetime"}
         if unknown_tools:
@@ -74,17 +77,7 @@ class ChatRequest:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ChatRequest:
-        expected = {
-            "model",
-            "messages",
-            "options",
-            "server_tools",
-            "supported_parameters",
-            "client_request_id",
-            "provider_preferences",
-            "mode",
-        }
-        unknown = set(data) - expected
+        unknown = set(data) - {item.name for item in fields(cls)}
         if unknown:
             raise ValueError(f"Unknown chat fields: {', '.join(sorted(unknown))}")
         raw_messages = data.get("messages")
@@ -129,13 +122,9 @@ REASONING_EFFORT_PAYLOADS = {
     "extra_high": "xhigh",
     "max": "max",
 }
-# The selections a rejected turn may fall back to, in order; each chain starts with the
-# requested selection and ends at ``high``. A run retries once, one step down
-# (``reasoning_fallback``).
-REASONING_EFFORT_FALLBACKS = {
-    "max": ("max", "extra_high", "high"),
-    "extra_high": ("extra_high", "high"),
-}
+# The one level down a rejected selection retries with; a run steps down at most once
+# (``reasoning_fallback``), and the chain ends at ``high``.
+REASONING_EFFORT_FALLBACKS = {"max": "extra_high", "extra_high": "high"}
 
 
 def reasoning_payload_effort(effort: str | None) -> str | None:
@@ -149,8 +138,7 @@ def reasoning_payload_effort(effort: str | None) -> str | None:
 
 def reasoning_fallback(effort: str | None) -> str | None:
     """The one selection a rejected turn retries with, or ``None`` when there is none."""
-    chain = REASONING_EFFORT_FALLBACKS.get(effort or "", ())
-    return chain[1] if len(chain) > 1 else None
+    return REASONING_EFFORT_FALLBACKS.get(effort or "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +201,7 @@ class AgentRunRequest:
             raise ValueError("Network access is available only in Agent mode")
         if self.mode != "agent" and self.approval_policy != "prompt":
             raise ValueError("Automatic approval is available only in Agent mode")
-        if not self.messages or len(self.messages) > 500:
+        if not self.messages or len(self.messages) > MAX_REQUEST_MESSAGES:
             raise ValueError("A bounded message context is required")
         total_message_bytes = 0
         for message in self.messages:
@@ -224,7 +212,7 @@ class AgentRunRequest:
             if not isinstance(message.get("content"), str):
                 raise ValueError("Agent message content must be text")
             total_message_bytes += len(message["content"].encode("utf-8"))
-        if total_message_bytes > 2_000_000:
+        if total_message_bytes > MAX_REQUEST_CONTEXT_BYTES:
             raise ValueError("Agent message context is too large")
         if not 4_000 <= self.context_limit_tokens <= 2_000_000:
             raise ValueError("Context limit is outside safe bounds")
@@ -247,46 +235,14 @@ class AgentRunRequest:
         _validate_provider_preferences(self.provider_preferences)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "model": self.model,
-            "messages": [dict(item) for item in self.messages],
-            "mode": self.mode,
-            "workspace_id": self.workspace_id,
-            "approval_policy": self.approval_policy,
-            "network_mode": self.network_mode,
-            "session_id": self.session_id,
-            "context_limit_tokens": self.context_limit_tokens,
-            "skills": [dict(item) for item in self.skills],
-            "workspace_config": dict(self.workspace_config),
-            "budget_profile": self.budget_profile,
-            "provider_preferences": dict(self.provider_preferences),
-            "investigation_model_id": self.investigation_model_id,
-            "investigation_call_budget": self.investigation_call_budget,
-            "reasoning_effort": self.reasoning_effort,
-            "compaction_threshold_tokens": self.compaction_threshold_tokens,
-        }
+        data = asdict(self)
+        data["messages"] = list(data["messages"])
+        data["skills"] = list(data["skills"])
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AgentRunRequest:
-        expected = {
-            "model",
-            "messages",
-            "mode",
-            "workspace_id",
-            "approval_policy",
-            "network_mode",
-            "session_id",
-            "context_limit_tokens",
-            "skills",
-            "workspace_config",
-            "budget_profile",
-            "provider_preferences",
-            "investigation_model_id",
-            "investigation_call_budget",
-            "reasoning_effort",
-            "compaction_threshold_tokens",
-        }
-        if set(data) - expected:
+        if set(data) - {item.name for item in fields(cls)}:
             raise ValueError("Unknown agent run fields")
         messages = data.get("messages")
         if not isinstance(messages, list) or any(

@@ -51,15 +51,14 @@ def test_every_level_maps_to_a_wire_value() -> None:
     }
 
 
-def test_fallback_chains_start_at_the_request_and_descend_to_high() -> None:
+def test_fallbacks_descend_one_level_at_a_time_to_high() -> None:
     order = LEVELS[1:]
-    for effort, chain in REASONING_EFFORT_FALLBACKS.items():
-        assert chain[0] == effort
-        assert set(chain) <= set(REASONING_EFFORT_PAYLOADS)
-        positions = [order.index(item) for item in chain]
-        assert positions == sorted(positions, reverse=True)
-        assert len(set(positions)) == len(positions)
-        assert chain[-1] == "high"
+    for effort, lower in REASONING_EFFORT_FALLBACKS.items():
+        assert order.index(lower) == order.index(effort) - 1
+    level = "max"
+    while level in REASONING_EFFORT_FALLBACKS:
+        level = REASONING_EFFORT_FALLBACKS[level]
+    assert level == "high"
 
 
 def test_a_rejected_level_steps_down_exactly_one_level() -> None:
