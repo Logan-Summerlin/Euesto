@@ -142,7 +142,7 @@ The `small` profile reduces file/output/search limits. `coding` is the default. 
 
 1. The tool schema rejects structurally invalid requests before execution.
 2. The protocol rejects arguments above the 17,000,000-byte `MAX_TOOL_ARGUMENT_BYTES` cap. It sits above every per-tool argument ceiling, so in practice step 3 decides.
-3. Executor `effective_limit()` applies the requested value, configured profile value, and hard ceiling; the minimum wins.
+3. Executor `effective_limit()` applies the lower of the requested value and the configured profile value. `ExecutorConfig` has already rejected any configured value above its hard ceiling, and each tool receives its limits from there.
 4. Tool-specific filesystem/path/security rules can reject an operation independently of byte/count limits.
 5. Staging/checkpoint and work-volume resource limits apply to mutations and may reject an otherwise valid operation.
 6. Docker CPU, memory, PID, disk, and network isolation (the runner's settings above, the control plane's fixed limits) are outer containment controls; they never expand application limits.

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..atomic_io import replacement_mode
-from ..checkpoints import DEFAULT_MAX_CHECKPOINT_FILES, checkpointed
+from ..checkpoints import checkpointed
 from ..errors import (
     EDIT_MALFORMED_CONTEXT,
     EDIT_NO_MATCH,
@@ -64,7 +64,7 @@ def edit(
     *,
     max_target_bytes: int,
     max_result_bytes: int,
-    max_checkpoint_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
+    max_checkpoint_files: int,
     max_checkpoint_bytes: int,
 ) -> tuple[str, dict]:
     if set(arguments) - EDIT_ARGUMENTS:

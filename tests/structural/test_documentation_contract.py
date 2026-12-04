@@ -73,7 +73,6 @@ def test_documentation_keeps_publication_boundary_explicit() -> None:
 
 
 def test_documented_tool_defaults_match_code() -> None:
-    import importlib
     import re
 
     from server.agent import investigation
@@ -81,8 +80,6 @@ def test_documented_tool_defaults_match_code() -> None:
 
     tools_doc = (ROOT / "docs" / "TOOLS.md").read_text(encoding="utf-8")
     limits_doc = (ROOT / "docs" / "LIMITS.md").read_text(encoding="utf-8")
-    ls_module = importlib.import_module("executor.tools.ls")
-    find_module = importlib.import_module("executor.tools.find")
     coding = ExecutorConfig._profiles()["coding"]
 
     def section(name: str) -> str:
@@ -90,11 +87,8 @@ def test_documented_tool_defaults_match_code() -> None:
         assert match, name
         return match.group(1)
 
-    for name, default, config_name in (
-        ("ls", ls_module.DEFAULT_LS_RESULTS, "max_ls_results"),
-        ("find", find_module.DEFAULT_FIND_RESULTS, "max_find_results"),
-    ):
-        assert default == coding[config_name], name
+    for name, config_name in (("ls", "max_ls_results"), ("find", "max_find_results")):
+        default = coding[config_name]
         assert f"**Default:** {default:,} results when `max_results` is omitted" in section(
             name
         )
@@ -171,14 +165,11 @@ def test_call_limit_detector_catches_drift() -> None:
 
 
 def test_readme_search_and_list_default_matches_code() -> None:
-    import importlib
     import re
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     coding = ExecutorConfig._profiles()["coding"]
     defaults = {
-        importlib.import_module("executor.tools.ls").DEFAULT_LS_RESULTS,
-        importlib.import_module("executor.tools.find").DEFAULT_FIND_RESULTS,
         coding["max_ls_results"],
         coding["max_find_results"],
         coding["max_search_results"],

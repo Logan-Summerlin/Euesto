@@ -12,10 +12,8 @@ from .listing import (
     encode_cursor,
     listing_directory,
     listing_line,
-    requested_results,
 )
 
-DEFAULT_FIND_RESULTS = 500
 FIND_ARGUMENTS = frozenset({"path", "glob", "max_depth", "max_results", "details", "cursor"})
 
 
@@ -23,8 +21,8 @@ def find(
     root: Path,
     arguments: dict,
     *,
-    max_results: int = DEFAULT_FIND_RESULTS,
-    max_seconds: float = 30.0,
+    max_results: int,
+    max_seconds: float,
 ) -> tuple[str, dict]:
     scope = listing_directory(root, arguments, FIND_ARGUMENTS, "find")
     pattern = arguments.get("glob", "*")
@@ -39,7 +37,7 @@ def find(
         or not 0 <= max_depth <= 20
     ):
         raise ExecutorToolError(INVALID_ARGUMENTS, "max_depth must be an integer from 0 to 20")
-    maximum = min(requested_results(arguments, DEFAULT_FIND_RESULTS), max_results)
+    maximum = max_results
     cursor = decode_cursor(arguments.get("cursor"), "find")
     details = bool(arguments.get("details", False))
 

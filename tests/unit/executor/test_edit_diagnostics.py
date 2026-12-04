@@ -11,6 +11,7 @@ from executor.tools.edit import edit
 LIMITS = {
     "max_target_bytes": 2_000_000,
     "max_result_bytes": 2_000_000,
+    "max_checkpoint_files": 300_000,
     "max_checkpoint_bytes": 100_000_000,
 }
 

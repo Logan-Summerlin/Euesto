@@ -513,6 +513,7 @@ class ExecutorService:
                 max_seconds=limit("max_command_seconds"),
                 max_output=limit("max_bash_output_bytes"),
                 max_command_bytes=limit("max_command_bytes"),
+                max_stdin_bytes=limit("max_bash_stdin_bytes"),
                 max_checkpoint_files=self.config.max_staged_files,
                 max_checkpoint_bytes=self.config.max_checkpoint_bytes,
             )

@@ -21,6 +21,8 @@ def _write(root: Path, arguments: dict, *, max_bytes: int = 1_000_000):
         arguments,
         max_bytes=max_bytes,
         max_checkpoint_bytes=CHECKPOINT_BYTES,
+        max_checkpoint_files=300_000,
+        max_staging_bytes=2_500_000_000,
     )
 
 

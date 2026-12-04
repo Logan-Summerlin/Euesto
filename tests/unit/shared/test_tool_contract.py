@@ -208,6 +208,8 @@ def test_apply_patch_rejects_write_mode(tmp_path: Path) -> None:
             max_edit_target_bytes=1_000,
             max_edit_result_bytes=1_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
+            max_staging_bytes=2_500_000_000,
         )
     assert raised.value.code == "apply_patch.malformed"
     assert "mode" in raised.value.message

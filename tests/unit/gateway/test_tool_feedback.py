@@ -122,6 +122,8 @@ class RealToolsExecutor(ScriptedExecutor):
                     request.arguments,
                     max_bytes=1_000_000,
                     max_checkpoint_bytes=100_000_000,
+                    max_checkpoint_files=300_000,
+                    max_staging_bytes=2_500_000_000,
                 )
             elif request.tool == "edit":
                 output, data = edit(
@@ -130,6 +132,7 @@ class RealToolsExecutor(ScriptedExecutor):
                     max_target_bytes=2_000_000,
                     max_result_bytes=2_000_000,
                     max_checkpoint_bytes=100_000_000,
+                    max_checkpoint_files=300_000,
                 )
             elif request.tool == "status":
                 output, data = (

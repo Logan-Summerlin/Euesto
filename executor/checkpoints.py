@@ -26,8 +26,9 @@ from .paths import normalize_relative, safe_path
 from .staging import copy_with_sha256, sha256_file, staging_links, visible_files
 
 DEFAULT_MAX_CHECKPOINTS = 8
-DEFAULT_MAX_CHECKPOINT_FILES = 300_000
-DEFAULT_MAX_CHECKPOINT_BYTES = 2_500_000_000
+# A checkpoint's own metadata is bounded by the largest checkpoint any configuration can take.
+MAX_RESTORE_FILES = ExecutorConfig.HARD_CEILINGS["max_staged_files"]
+MAX_RESTORE_BYTES = ExecutorConfig.HARD_CEILINGS["max_checkpoint_bytes"]
 _CHECKPOINT_ID = re.compile(r"^[0-9a-f-]{20,64}$")
 # chmod without following links where the platform supports it (Windows Python 3.12 does not).
 _NO_FOLLOW = {"follow_symlinks": False} if os.chmod in os.supports_follow_symlinks else {}
@@ -61,8 +62,8 @@ def object_store(work_root: Path) -> Path:
 def create_checkpoint(
     work_root: Path,
     *,
-    max_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
-    max_total_bytes: int = DEFAULT_MAX_CHECKPOINT_BYTES,
+    max_files: int,
+    max_total_bytes: int,
     max_checkpoints: int = DEFAULT_MAX_CHECKPOINTS,
 ) -> str:
     """Record the visible staging files so a failed mutation can be rolled back.
@@ -197,7 +198,7 @@ class checkpointed:
 def restore_checkpoint(work_root: Path, checkpoint_id: str) -> dict[str, object]:
     manifest = _load_manifest(work_root, checkpoint_id)
     raw_files = manifest.get("files")
-    if not isinstance(raw_files, dict) or len(raw_files) > DEFAULT_MAX_CHECKPOINT_FILES:
+    if not isinstance(raw_files, dict) or len(raw_files) > MAX_RESTORE_FILES:
         raise ExecutorToolError(
             LIMIT_EXCEEDED, "Checkpoint file count exceeds the executor limit."
         )
@@ -213,7 +214,7 @@ def restore_checkpoint(work_root: Path, checkpoint_id: str) -> dict[str, object]
         normalize_relative(relative)
         expected[relative] = (digest, size, mode)
     total = sum(size for _digest, size, _mode in expected.values())
-    if total > DEFAULT_MAX_CHECKPOINT_BYTES:
+    if total > MAX_RESTORE_BYTES:
         raise ExecutorToolError(LIMIT_EXCEEDED, "Checkpoint size exceeds the executor limit.")
     expected_links = _manifest_links(manifest)
     current = visible_files(work_root)

@@ -150,7 +150,7 @@ def test_checkpoint_restore_is_unchanged_with_a_warm_cache(tmp_path: Path) -> No
     ExecutorService(_config(source, work))
     _settle()
     before = visible_files(work)
-    checkpoint = create_checkpoint(work)
+    checkpoint = create_checkpoint(work, max_files=300_000, max_total_bytes=2_500_000_000)
     (work / "pkg0" / "module1.py").write_text("broken\n", encoding="utf-8")
     (work / "pkg0" / "new.py").write_text("new\n", encoding="utf-8")
     (work / "pkg0" / "module2.py").unlink()
@@ -208,13 +208,17 @@ def test_prune_reads_manifests_after_a_cold_reference_cache(tmp_path: Path) -> N
     root = tmp_path / "work"
     root.mkdir()
     (root / "a.txt").write_text("one\n", encoding="utf-8")
-    first = create_checkpoint(root, max_checkpoints=2)
+    first = create_checkpoint(
+        root, max_checkpoints=2, max_files=300_000, max_total_bytes=2_500_000_000
+    )
     (root / "a.txt").write_text("two\n", encoding="utf-8")
     checkpoints_module._manifest_cache.clear()
-    second = create_checkpoint(root, max_checkpoints=2)
+    second = create_checkpoint(
+        root, max_checkpoints=2, max_files=300_000, max_total_bytes=2_500_000_000
+    )
     (root / "a.txt").write_text("three\n", encoding="utf-8")
     checkpoints_module._manifest_cache.clear()
-    create_checkpoint(root, max_checkpoints=2)
+    create_checkpoint(root, max_checkpoints=2, max_files=300_000, max_total_bytes=2_500_000_000)
     stored = {path.name for path in (root / ".local-chat-checkpoints" / "objects").iterdir()}
     # The oldest checkpoint was pruned together with the only object it referenced.
     assert not (root / ".local-chat-checkpoints" / first).exists()
@@ -227,9 +231,13 @@ def test_prune_orders_by_creation_when_directory_timestamps_tie(tmp_path: Path) 
     root = tmp_path / "work"
     root.mkdir()
     (root / "a.txt").write_text("one\n", encoding="utf-8")
-    oldest = create_checkpoint(root, max_checkpoints=3)
+    oldest = create_checkpoint(
+        root, max_checkpoints=3, max_files=300_000, max_total_bytes=2_500_000_000
+    )
     (root / "a.txt").write_text("two\n", encoding="utf-8")
-    middle = create_checkpoint(root, max_checkpoints=3)
+    middle = create_checkpoint(
+        root, max_checkpoints=3, max_files=300_000, max_total_bytes=2_500_000_000
+    )
     (root / "a.txt").write_text("three\n", encoding="utf-8")
     store = root / ".local-chat-checkpoints"
     # Windows stamps every directory created inside one clock tick with the same time and can
@@ -238,7 +246,9 @@ def test_prune_orders_by_creation_when_directory_timestamps_tie(tmp_path: Path) 
     for name in (oldest, middle):
         os.utime(store / name, ns=(future, future))
     checkpoints_module._manifest_cache.clear()
-    newest = create_checkpoint(root, max_checkpoints=2)
+    newest = create_checkpoint(
+        root, max_checkpoints=2, max_files=300_000, max_total_bytes=2_500_000_000
+    )
     kept = {
         path.name
         for path in store.iterdir()
@@ -254,7 +264,7 @@ def test_prune_retries_a_blob_a_transient_lock_held(tmp_path: Path, monkeypatch)
     root = tmp_path / "work"
     root.mkdir()
     (root / "a.txt").write_text("one\n", encoding="utf-8")
-    create_checkpoint(root, max_checkpoints=1)
+    create_checkpoint(root, max_checkpoints=1, max_files=300_000, max_total_bytes=2_500_000_000)
     objects = root / ".local-chat-checkpoints" / "objects"
     real_unlink = os.unlink
     locked: list[str] = []
@@ -270,7 +280,7 @@ def test_prune_retries_a_blob_a_transient_lock_held(tmp_path: Path, monkeypatch)
 
     monkeypatch.setattr(checkpoints_module.os, "unlink", unlinking)
     (root / "a.txt").write_text("two\n", encoding="utf-8")
-    create_checkpoint(root, max_checkpoints=1)
+    create_checkpoint(root, max_checkpoints=1, max_files=300_000, max_total_bytes=2_500_000_000)
     assert locked, "pruning never attempted to delete the unreferenced blob"
     stored = {path.name for path in objects.iterdir()}
     assert locked[0] not in stored

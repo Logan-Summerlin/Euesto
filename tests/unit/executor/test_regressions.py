@@ -58,6 +58,8 @@ def test_write_edit_hash_occurrence_result_and_shrink_guards(tmp_path: Path) -> 
         {"path": "file.txt", "content": "alpha\nbeta\n"},
         max_bytes=100,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
+        max_staging_bytes=2_500_000_000,
     )
     with pytest.raises(ValueError, match="Staging hash conflict"):
         write(
@@ -65,6 +67,8 @@ def test_write_edit_hash_occurrence_result_and_shrink_guards(tmp_path: Path) -> 
             {"path": "file.txt", "content": "x", "expected_sha256": "0" * 64},
             max_bytes=100,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
+            max_staging_bytes=2_500_000_000,
         )
     old_hash = sha256_file(root / "file.txt")
     _, result = edit(
@@ -79,6 +83,7 @@ def test_write_edit_hash_occurrence_result_and_shrink_guards(tmp_path: Path) -> 
         max_target_bytes=100,
         max_result_bytes=100,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
     )
     assert result["old_sha256"] == old_hash
     with pytest.raises(ValueError, match="occurrence conflict"):
@@ -88,6 +93,7 @@ def test_write_edit_hash_occurrence_result_and_shrink_guards(tmp_path: Path) -> 
             max_target_bytes=100,
             max_result_bytes=100,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     with pytest.raises(ValueError, match="mutation limit"):
         write(
@@ -95,6 +101,8 @@ def test_write_edit_hash_occurrence_result_and_shrink_guards(tmp_path: Path) -> 
             {"path": "large", "content": "x" * 101},
             max_bytes=100,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
+            max_staging_bytes=2_500_000_000,
         )
     large = root / "large-edit"
     large.write_text("line\n" * 50, encoding="utf-8")
@@ -113,6 +121,7 @@ def test_search_scan_budget_and_pagination_metadata(tmp_path: Path) -> None:
         max_scan_bytes=20,
         max_output_bytes=10_000,
         max_results=1,
+        max_seconds=30,
     )
     assert "small.txt:1:needle" in output
     assert metadata["files_skipped_too_large"] == 1
@@ -126,21 +135,27 @@ def test_find_and_ls_pagination_traversal_and_secret_filtering(tmp_path: Path) -
     for index in range(5):
         (root / f"file{index}.txt").write_text("x", encoding="utf-8")
     (root / ".env").write_text("secret", encoding="utf-8")
-    first, meta = find(root, {"path": ".", "glob": "*.txt", "max_results": 2}, max_results=2)
+    first, meta = find(
+        root, {"path": ".", "glob": "*.txt", "max_results": 2}, max_results=2, max_seconds=30
+    )
     second, _ = find(
         root,
         {"path": ".", "glob": "*.txt", "max_results": 2, "cursor": meta["next_cursor"]},
         max_results=2,
+        max_seconds=30,
     )
     assert meta["truncated"] and set(first.splitlines()).isdisjoint(second.splitlines())
-    first, meta = ls(root, {"path": ".", "max_results": 2}, max_results=2)
+    first, meta = ls(root, {"path": ".", "max_results": 2}, max_results=2, max_seconds=30)
     second, _ = ls(
-        root, {"path": ".", "max_results": 2, "cursor": meta["next_cursor"]}, max_results=2
+        root,
+        {"path": ".", "max_results": 2, "cursor": meta["next_cursor"]},
+        max_results=2,
+        max_seconds=30,
     )
     assert meta["truncated"] and set(first.splitlines()).isdisjoint(second.splitlines())
     assert ".env" not in first and ".env" not in second
     with pytest.raises(UnsafePath):
-        find(root, {"path": "../", "max_results": 1}, max_results=1)
+        find(root, {"path": "../", "max_results": 1}, max_results=1, max_seconds=30)
 
 
 def test_path_traversal_links_hard_links_and_secret_restrictions(tmp_path: Path) -> None:

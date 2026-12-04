@@ -46,19 +46,6 @@ def listing_directory(root: Path, arguments: dict, allowed: frozenset[str], tool
     return directory
 
 
-def requested_results(arguments: dict, default: int) -> int:
-    requested = arguments.get("max_results", default)
-    if (
-        not isinstance(requested, int)
-        or isinstance(requested, bool)
-        or not 1 <= requested <= 2000
-    ):
-        raise ExecutorToolError(
-            INVALID_ARGUMENTS, "max_results must be an integer from 1 to 2000"
-        )
-    return requested
-
-
 def listing_line(root: Path, path: Path, details: bool) -> str:
     display = path.relative_to(root).as_posix()
     if not details:

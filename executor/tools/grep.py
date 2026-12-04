@@ -18,8 +18,8 @@ def grep(
     *,
     max_scan_bytes: int,
     max_output_bytes: int,
-    max_results: int = 500,
-    max_seconds: float = 30.0,
+    max_results: int,
+    max_seconds: float,
 ) -> tuple[str, dict]:
     """Search file contents line by line.
 
@@ -28,7 +28,7 @@ def grep(
     """
     scope = safe_path(root, str(arguments.get("path") or "."), must_exist=True)
     pattern = _pattern(arguments)
-    limit = min(max_results, max(1, int(arguments.get("max_results") or max_results)))
+    limit = max_results
     include = str(arguments.get("include_glob") or "*")
     exclude = str(arguments.get("exclude_glob") or "")
     context_lines = min(5, max(0, int(arguments.get("context_lines") or 0)))

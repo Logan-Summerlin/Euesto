@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..atomic_io import atomic_append_text, atomic_write_text
-from ..checkpoints import DEFAULT_MAX_CHECKPOINT_FILES, checkpointed
+from ..checkpoints import checkpointed
 from ..errors import (
     INVALID_ARGUMENTS,
     INVALID_UTF8,
@@ -49,9 +49,9 @@ def write(
     arguments: dict,
     *,
     max_bytes: int,
-    max_checkpoint_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
+    max_checkpoint_files: int,
     max_checkpoint_bytes: int,
-    max_staging_bytes: int | None = None,
+    max_staging_bytes: int,
 ) -> tuple[str, dict]:
     if set(arguments) - WRITE_ARGUMENTS:
         raise ExecutorToolError(INVALID_ARGUMENTS, "Unknown write arguments")

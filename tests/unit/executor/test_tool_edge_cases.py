@@ -32,6 +32,8 @@ def test_write_can_create_parents_without_hash(tmp_path: Path) -> None:
         {"path": "src/new.py", "content": "print('ok')\n", "create_parents": True},
         max_bytes=64_000,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
+        max_staging_bytes=2_500_000_000,
     )
     assert output == "Created src/new.py. Changed 1 line."
     assert (tmp_path / "src/new.py").read_text(encoding="utf-8") == "print('ok')\n"
@@ -47,6 +49,8 @@ def test_write_rejects_wrong_hash(tmp_path: Path) -> None:
             {"path": "x.py", "content": "new", "expected_sha256": "wrong"},
             max_bytes=64_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
+            max_staging_bytes=2_500_000_000,
         )
     assert (tmp_path / "x.py").read_text(encoding="utf-8") == "old"
 
@@ -61,6 +65,7 @@ def test_edit_defaults_to_one_occurrence_and_reports_actual_count(tmp_path: Path
             max_target_bytes=64_000,
             max_result_bytes=64_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     assert path.read_text(encoding="utf-8") == "value\nvalue\n"
 
@@ -74,6 +79,7 @@ def test_edit_succeeds_without_hash(tmp_path: Path) -> None:
         max_target_bytes=64_000,
         max_result_bytes=64_000,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
     )
     assert path.read_text(encoding="utf-8") == "after"
     assert data["actual_occurrences"] == 1
@@ -90,6 +96,7 @@ def test_edit_has_independent_target_and_result_limits(tmp_path: Path) -> None:
             max_target_bytes=100,
             max_result_bytes=10,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     assert path.read_text(encoding="utf-8") == "small"
 
@@ -98,10 +105,14 @@ def test_ls_is_not_recursive_and_find_is_recursive(tmp_path: Path) -> None:
     (tmp_path / "top.py").write_text("top", encoding="utf-8")
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "nested.py").write_text("nested", encoding="utf-8")
-    ls_output, ls_data = ls(tmp_path, {"path": ".", "details": False})
+    ls_output, ls_data = ls(
+        tmp_path, {"path": ".", "details": False}, max_results=500, max_seconds=30
+    )
     find_output, find_data = find(
         tmp_path,
         {"path": ".", "glob": "*.py", "max_depth": 10, "max_results": 500, "details": False},
+        max_results=500,
+        max_seconds=30,
     )
     assert ls_output.splitlines() == ["src/", "top.py"]
     assert "top.py" in find_output and "src/nested.py" in find_output
@@ -111,9 +122,11 @@ def test_ls_is_not_recursive_and_find_is_recursive(tmp_path: Path) -> None:
 def test_result_limits_are_authoritative(tmp_path: Path) -> None:
     for index in range(4):
         (tmp_path / f"{index}.py").write_text("needle\n", encoding="utf-8")
-    ls_output, ls_data = ls(tmp_path, {"path": ".", "max_results": 4}, max_results=2)
+    ls_output, ls_data = ls(
+        tmp_path, {"path": ".", "max_results": 4}, max_results=2, max_seconds=30
+    )
     find_output, find_data = find(
-        tmp_path, {"path": ".", "glob": "*.py", "max_results": 4}, max_results=2
+        tmp_path, {"path": ".", "glob": "*.py", "max_results": 4}, max_results=2, max_seconds=30
     )
     grep_output, grep_data = grep(
         tmp_path,
@@ -121,6 +134,7 @@ def test_result_limits_are_authoritative(tmp_path: Path) -> None:
         max_scan_bytes=64_000,
         max_output_bytes=64_000,
         max_results=2,
+        max_seconds=30,
     )
     assert ls_data["limit"] == 2 and ls_data["returned"] == 2 and ls_data["truncated"]
     assert find_data["limit"] == 2 and find_data["returned"] == 2 and find_data["truncated"]
@@ -139,6 +153,8 @@ def test_grep_preserves_literal_matching_and_case_sensitivity(tmp_path: Path) ->
         {"path": ".", "query": "ExecutorService", "case_sensitive": True, "max_results": 10},
         max_scan_bytes=64_000,
         max_output_bytes=64_000,
+        max_results=500,
+        max_seconds=30,
     )
     assert output.startswith("x.py:1:ExecutorService")
     assert data["matches_returned"] == 1
@@ -163,6 +179,8 @@ def test_grep_include_glob_limits_files_considered_and_searched(tmp_path: Path) 
         {"query": "needle", "include_glob": "*.txt"},
         max_scan_bytes=64_000,
         max_output_bytes=64_000,
+        max_results=500,
+        max_seconds=30,
     )
     assert "match.txt:1:needle" in output and "other.py" not in output
     assert data["files_considered"] == 1 and data["files_searched"] == 1
@@ -246,6 +264,7 @@ def test_edit_can_replace_in_large_target_with_bounded_memory(tmp_path: Path) ->
         max_target_bytes=3_000_000,
         max_result_bytes=3_000_000,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
     )
     assert path.read_text(encoding="utf-8").endswith("done\n")
     assert data["actual_occurrences"] == 1
@@ -264,6 +283,7 @@ def test_edit_result_limit_is_enforced_before_replacement(tmp_path: Path) -> Non
             max_target_bytes=2_000_000,
             max_result_bytes=1_100_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     assert path.stat().st_size == 1_100_000
 
@@ -278,6 +298,7 @@ def test_edit_occurrence_and_hash_conflicts_remain_safe_for_large_files(tmp_path
             max_target_bytes=3_000_000,
             max_result_bytes=3_000_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     with pytest.raises(ValueError, match="Staging hash conflict"):
         edit(
@@ -291,6 +312,7 @@ def test_edit_occurrence_and_hash_conflicts_remain_safe_for_large_files(tmp_path
             max_target_bytes=3_000_000,
             max_result_bytes=3_000_000,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )
     assert path.read_text(encoding="utf-8").startswith("needle\nneedle\n")
 
@@ -307,6 +329,7 @@ def test_edit_reports_confirmed_shrink_on_large_targets_as_a_warning(tmp_path: P
         max_target_bytes=3_000_000,
         max_result_bytes=3_000_000,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
     )
     assert path.read_text(encoding="utf-8").startswith("small\n" + "x" * 100)
     assert data["shrink_warning"] is True and data["shrink_details"]["old_lines"] == 50_500
@@ -324,6 +347,7 @@ def test_search_reports_oversized_files_without_claiming_complete_scan(tmp_path:
         max_scan_bytes=100_000,
         max_output_bytes=100_000,
         max_results=10,
+        max_seconds=30,
     )
     assert "small.txt:1:needle" in output
     assert data["files_skipped_too_large"] == 1
@@ -333,10 +357,17 @@ def test_search_reports_oversized_files_without_claiming_complete_scan(tmp_path:
 def test_find_paginates_results(tmp_path: Path) -> None:
     for index in range(5):
         (tmp_path / f"{index}.py").write_text("x", encoding="utf-8")
-    first, first_data = find(tmp_path, {"path": ".", "glob": "*.py", "max_results": 2})
+    first, first_data = find(
+        tmp_path,
+        {"path": ".", "glob": "*.py", "max_results": 2},
+        max_results=2,
+        max_seconds=30,
+    )
     second, second_data = find(
         tmp_path,
         {"path": ".", "glob": "*.py", "max_results": 2, "cursor": first_data["next_cursor"]},
+        max_results=2,
+        max_seconds=30,
     )
     assert first.splitlines() == ["0.py", "1.py"]
     assert second.splitlines() == ["2.py", "3.py"]
@@ -347,10 +378,17 @@ def test_find_paginates_results(tmp_path: Path) -> None:
 def test_ls_paginates_results(tmp_path: Path) -> None:
     for index in range(5):
         (tmp_path / f"{index}.txt").write_text("x", encoding="utf-8")
-    first, first_data = ls(tmp_path, {"path": ".", "max_results": 2, "details": False})
+    first, first_data = ls(
+        tmp_path,
+        {"path": ".", "max_results": 2, "details": False},
+        max_results=2,
+        max_seconds=30,
+    )
     second, second_data = ls(
         tmp_path,
         {"path": ".", "max_results": 2, "details": False, "cursor": first_data["next_cursor"]},
+        max_results=2,
+        max_seconds=30,
     )
     assert first.splitlines() == ["0.txt", "1.txt"]
     assert second.splitlines() == ["2.txt", "3.txt"]
@@ -364,6 +402,7 @@ def test_write_reports_requested_limit_and_staging_capacity_separately(tmp_path:
         max_bytes=10,
         max_staging_bytes=20,
         max_checkpoint_bytes=100_000_000,
+        max_checkpoint_files=300_000,
     )
     assert data["requested_write_bytes"] == 5
     assert data["max_write_bytes"] == 10
@@ -375,4 +414,5 @@ def test_write_reports_requested_limit_and_staging_capacity_separately(tmp_path:
             max_bytes=10,
             max_staging_bytes=4,
             max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
         )

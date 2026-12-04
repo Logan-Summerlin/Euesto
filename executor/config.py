@@ -265,7 +265,7 @@ class ExecutorConfig:
             raise ExecutorToolError(
                 INVALID_ARGUMENTS, f"{name} requested limit must be a positive integer"
             )
-        return min(requested, configured, self.HARD_CEILINGS[name])
+        return min(requested, configured)
 
     def limit_status(self, name: str, requested: int | None = None) -> dict[str, object]:
         if name not in self._LIMIT_FIELDS:

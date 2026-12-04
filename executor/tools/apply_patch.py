@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..checkpoints import DEFAULT_MAX_CHECKPOINT_FILES, checkpointed
+from ..checkpoints import checkpointed
 from ..errors import (
     APPLY_PATCH_MALFORMED,
     INVALID_ARGUMENTS,
@@ -46,9 +46,9 @@ def apply_patch(
     max_write_bytes: int,
     max_edit_target_bytes: int,
     max_edit_result_bytes: int,
-    max_checkpoint_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
+    max_checkpoint_files: int,
     max_checkpoint_bytes: int,
-    max_staging_bytes: int | None = None,
+    max_staging_bytes: int,
 ) -> tuple[str, dict]:
     """Apply ordered operations atomically: every operation lands, or none do.
 

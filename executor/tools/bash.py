@@ -18,8 +18,7 @@ from runner.process import (  # re-exported: the retained-output bound is part o
     MAX_RETAINED_OUTPUT_BYTES as MAX_RETAINED_OUTPUT_BYTES,
 )
 
-from ..checkpoints import DEFAULT_MAX_CHECKPOINT_FILES, checkpointed, restore_checkpoint
-from ..config import ExecutorConfig
+from ..checkpoints import checkpointed, restore_checkpoint
 from ..egress import proxy_environment
 from ..errors import (
     COMMAND_INVALID_ARGUMENTS,
@@ -30,9 +29,6 @@ from ..errors import (
 from ..paths import safe_path
 from ..reduction import reduce_output
 
-MAX_STDIN_BYTES = ExecutorConfig.HARD_CEILINGS["max_bash_stdin_bytes"]
-MAX_COMMAND_BYTES = ExecutorConfig.HARD_CEILINGS["max_command_bytes"]
-MAX_COMMAND_SECONDS = ExecutorConfig.HARD_CEILINGS["max_command_seconds"]
 DEFAULT_TIMEOUT_SECONDS = 60
 MAX_ENV_VARS = 64
 MAX_ENV_VALUE_BYTES = 16_384
@@ -74,9 +70,9 @@ class BashRunner:
         *,
         max_seconds: int,
         max_output: int,
-        max_command_bytes: int = MAX_COMMAND_BYTES,
-        max_stdin_bytes: int = MAX_STDIN_BYTES,
-        max_checkpoint_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
+        max_command_bytes: int,
+        max_stdin_bytes: int,
+        max_checkpoint_files: int,
         max_checkpoint_bytes: int,
     ) -> tuple[str, dict]:
         command = arguments.get("command")
@@ -84,11 +80,10 @@ class BashRunner:
             raise ExecutorToolError(
                 COMMAND_INVALID_ARGUMENTS, "bash requires a non-empty command"
             )
-        command_limit = min(max_command_bytes, MAX_COMMAND_BYTES)
-        if len(command.encode("utf-8")) > command_limit:
+        if len(command.encode("utf-8")) > max_command_bytes:
             raise ExecutorToolError(
                 LIMIT_EXCEEDED,
-                f"bash command exceeds the configured limit of {command_limit} bytes",
+                f"bash command exceeds the configured limit of {max_command_bytes} bytes",
             )
 
         working_directory = arguments.get("working_directory", ".")
@@ -107,7 +102,7 @@ class BashRunner:
             raise ExecutorToolError(
                 COMMAND_INVALID_ARGUMENTS, "timeout_seconds must be an integer"
             )
-        timeout = min(MAX_COMMAND_SECONDS, max_seconds, max(1, raw_timeout))
+        timeout = min(max_seconds, max(1, raw_timeout))
 
         rollback_on_failure = arguments.get("rollback_on_failure", True)
         if not isinstance(rollback_on_failure, bool):
@@ -116,15 +111,14 @@ class BashRunner:
             )
 
         stdin_text = arguments.get("stdin")
-        stdin_limit = min(max_stdin_bytes, MAX_STDIN_BYTES)
         if stdin_text is not None and (
             not isinstance(stdin_text, str)
             or "\x00" in stdin_text
-            or len(stdin_text.encode("utf-8")) > stdin_limit
+            or len(stdin_text.encode("utf-8")) > max_stdin_bytes
         ):
             raise ExecutorToolError(
                 LIMIT_EXCEEDED,
-                f"bash stdin exceeds the configured limit of {stdin_limit} bytes",
+                f"bash stdin exceeds the configured limit of {max_stdin_bytes} bytes",
             )
 
         environment = self._environment(arguments.get("env", {}))

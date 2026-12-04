@@ -11,10 +11,8 @@ from .listing import (
     encode_cursor,
     listing_directory,
     listing_line,
-    requested_results,
 )
 
-DEFAULT_LS_RESULTS = 500
 LS_ARGUMENTS = frozenset({"path", "max_results", "details", "cursor"})
 
 
@@ -22,11 +20,11 @@ def ls(
     root: Path,
     arguments: dict,
     *,
-    max_results: int = DEFAULT_LS_RESULTS,
-    max_seconds: float = 30.0,
+    max_results: int,
+    max_seconds: float,
 ) -> tuple[str, dict]:
     directory = listing_directory(root, arguments, LS_ARGUMENTS, "ls")
-    maximum = min(requested_results(arguments, DEFAULT_LS_RESULTS), max_results)
+    maximum = max_results
     cursor = decode_cursor(arguments.get("cursor"), "ls")
     details = bool(arguments.get("details", True))
     deadline = time.monotonic() + max_seconds

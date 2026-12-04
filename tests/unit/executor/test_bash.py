@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from executor.config import ExecutorConfig
 from executor.tools.bash import (
     BASE_ENVIRONMENT,
-    MAX_COMMAND_SECONDS,
     MAX_RETAINED_OUTPUT_BYTES,
     bash,
     cancel,
 )
+from tests.helpers import BASH_LIMITS
 
 # executor.tools/__init__.py does `from .bash import bash`, which shadows the
 # `bash` submodule attribute on the `executor.tools` package with the `bash`
@@ -124,6 +125,7 @@ async def run_bash(
         arguments,
         max_seconds=max_seconds,
         max_output=max_output,
+        **BASH_LIMITS,
         max_checkpoint_files=10_000,
         max_checkpoint_bytes=20_000_000,
     )
@@ -218,13 +220,18 @@ def test_bash_rejects_workspace_traversal_before_starting_shell(tmp_path: Path) 
 
 
 def test_bash_enforces_separate_command_and_stdin_limits(tmp_path: Path) -> None:
-    # Hard caps apply even when the caller passes no smaller limit.
+    # At the hard ceilings, the most any configuration allows.
     with pytest.raises(ValueError, match="command exceeds"):
         asyncio.run(run_bash(tmp_path, {"command": "x" * 1_000_001}))
     with pytest.raises(ValueError, match="stdin exceeds"):
         asyncio.run(run_bash(tmp_path, {"command": "true", "stdin": "x" * 8_000_001}))
-    # Configured limits below the caps are enforced the same way.
-    limits = {"max_seconds": 10, "max_output": 1_000, "max_checkpoint_bytes": 20_000_000}
+    # Configured limits below the ceilings are enforced the same way.
+    limits = {
+        "max_seconds": 10,
+        "max_output": 1_000,
+        "max_checkpoint_files": 10_000,
+        "max_checkpoint_bytes": 20_000_000,
+    }
     with pytest.raises(ValueError, match="configured limit of 100 bytes"):
         asyncio.run(
             bash(
@@ -232,6 +239,7 @@ def test_bash_enforces_separate_command_and_stdin_limits(tmp_path: Path) -> None
                 tmp_path,
                 {"command": "x" * 101},
                 max_command_bytes=100,
+                max_stdin_bytes=100,
                 **limits,
             )
         )
@@ -241,6 +249,7 @@ def test_bash_enforces_separate_command_and_stdin_limits(tmp_path: Path) -> None
                 "stdin-limit",
                 tmp_path,
                 {"command": "cat", "stdin": "x" * 101},
+                max_command_bytes=100,
                 max_stdin_bytes=100,
                 **limits,
             )
@@ -315,7 +324,7 @@ def test_bash_rejects_interactive_tty_and_preserves_network_isolation_contract(
     output, data = asyncio.run(run_bash(tmp_path, {"command": command}))
     assert data["exit_code"] == 0
     assert output == "done\n"
-    assert MAX_COMMAND_SECONDS == 900
+    assert ExecutorConfig.HARD_CEILINGS["max_command_seconds"] == 900
 
 
 @pytest.mark.posix

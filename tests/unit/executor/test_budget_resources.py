@@ -48,7 +48,7 @@ def test_checkpoint_budget_is_checked_against_free_space_and_temp_headroom(
         lambda _path: SimpleNamespace(free=1_000_000_100),
     )
     with pytest.raises(ExecutorToolError, match="free space on the state volume"):
-        create_checkpoint(work, max_total_bytes=100)
+        create_checkpoint(work, max_total_bytes=100, max_files=300_000)
 
 
 def test_checkpoint_fails_when_current_staging_exceeds_checkpoint_budget(
@@ -58,7 +58,7 @@ def test_checkpoint_fails_when_current_staging_exceeds_checkpoint_budget(
     work.mkdir()
     (work / "file.txt").write_bytes(b"x" * 10)
     with pytest.raises(ExecutorToolError, match="too large"):
-        create_checkpoint(work, max_total_bytes=9)
+        create_checkpoint(work, max_total_bytes=9, max_files=300_000)
 
 
 def test_gateway_budget_exhausts_before_executor_operation() -> None:
