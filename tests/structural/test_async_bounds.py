@@ -109,10 +109,3 @@ def test_long_sleeps_are_the_subject_of_their_test() -> None:
         f"listed in AUDITED_LONG_SLEEPS: added {sorted(long_sleeps - AUDITED_LONG_SLEEPS)}, "
         f"stale {sorted(AUDITED_LONG_SLEEPS - long_sleeps)}"
     )
-
-
-if __name__ == "__main__":  # pragma: no cover - lets the file self-check without pytest
-    for name, value in sorted(globals().items()):
-        if name.startswith("test_") and callable(value):
-            value()
-    print("async bounds checked")

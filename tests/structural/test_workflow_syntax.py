@@ -24,6 +24,8 @@ import fnmatch
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from tests.structural.workflow_yaml import (
     BLOCK_MARKERS,
     WORKFLOWS,
@@ -256,8 +258,7 @@ def test_an_unquoted_colon_space_in_a_value_is_reported() -> None:
     """`release.yml` shipped `- name: Validate: fast tests`, and GitHub rejected the whole file.
 
     The failure mode is silent in the UI — the workflow is not listed and cannot be dispatched
-    — so the check has to name the line before the push. A temporary directory is used instead
-    of a fixture so the module's own ``__main__`` self-check can run it too.
+    — so the check has to name the line before the push.
     """
     source = (
         "name: Example\n"
@@ -293,76 +294,48 @@ def test_every_workflow_has_its_own_name() -> None:
     assert not duplicates, duplicates
 
 
-def test_every_workflow_can_be_run_by_hand() -> None:
-    """A maintainer must be able to dispatch it, or a stuck workflow cannot be retried."""
-    missing = []
-    for path in workflow_files():
-        triggers = parse_workflow(path).get("on")
-        names = set(triggers) if isinstance(triggers, dict) else {triggers}
-        if "workflow_dispatch" not in names:
-            missing.append(path.name)
-    assert not missing, f"workflows without workflow_dispatch (not runnable by hand): {missing}"
-
-
-def test_every_push_trigger_covers_the_default_branch() -> None:
-    """A `push` filter that misses the default branch disables the workflow silently.
-
-    The filter is matched as a glob, so a workflow may name the branches or use `**`; either
-    way the default branch has to be covered.
-    """
-    problems = []
-    for path in workflow_files():
-        triggers = parse_workflow(path).get("on")
-        if not isinstance(triggers, dict) or "push" not in triggers:
-            continue
-        push = triggers["push"]
-        if not isinstance(push, dict) or "branches" not in push:
-            continue
-        patterns = [_unquote(pattern) for pattern in as_list(push["branches"])]
-        missing = {
-            branch
-            for branch in DEFAULT_BRANCHES
-            if not any(fnmatch.fnmatchcase(branch, pattern) for pattern in patterns)
-        }
-        if missing:
-            problems.append(f"{path.name}: push filter misses {sorted(missing)}")
-    assert not problems, problems
-
-
 SCAN_WORKFLOW = "vulnerability-scan.yml"
+# What starts each workflow: the triggers it must keep, and whether a push to the default
+# branches and a release tag must start it (True), must not (False), or either (None).
+#
+# Every workflow keeps `workflow_dispatch`, or a stuck one cannot be retried by hand. The build
+# and the scan also keep `pull_request`: GitHub lists a workflow and offers it to dispatch only
+# once the file is on the default branch, and a pull request runs the file from its own commit,
+# which is what makes a new workflow's first run possible. Commit pushes must not start the
+# release build, and a weekly-only scan would report a bad image days after the commit that
+# shipped it.
+WORKFLOW_TRIGGERS = {
+    "release.yml": ({"pull_request", "workflow_dispatch"}, False, None),
+    "test-containers.yml": ({"workflow_dispatch"}, None, None),
+    SCAN_WORKFLOW: ({"pull_request", "workflow_dispatch", "schedule"}, True, True),
+}
 
 
-def test_the_build_and_scan_workflows_run_before_merge() -> None:
-    """Both must run from a pull request; the scan also runs on branch pushes.
+def test_the_trigger_table_names_every_workflow() -> None:
+    assert {path.name for path in workflow_files()} == set(WORKFLOW_TRIGGERS)
 
-    GitHub only lists a workflow and offers it to `workflow_dispatch` once the file is on the
-    default branch, so a new workflow is otherwise unexercisable until it is merged. A pull
-    request uses the workflow file from that commit, which is what makes the first run possible.
-    The release build does not run on branch pushes; it runs on pull requests, `v*` tags, and
-    by hand.
-    """
-    problems = []
-    for filename in (SCAN_WORKFLOW, "release.yml"):
-        path = WORKFLOWS / filename
-        if not path.is_file():
-            problems.append(f"{filename}: missing")
-            continue
-        triggers = parse_workflow(path).get("on")
-        if not isinstance(triggers, dict):
-            problems.append(f"{filename}: on: must be a mapping")
-            continue
-        if "pull_request" not in triggers:
-            problems.append(f"{filename}: a pull request must run it")
-        push = triggers.get("push")
-        if filename == SCAN_WORKFLOW:
-            branch_push = isinstance(push, dict) and as_list(push.get("branches"))
-            if not branch_push:
-                problems.append(f"{filename}: a branch push must run it")
-        if filename == "release.yml" and isinstance(push, dict) and "branches" in push:
-            problems.append(f"{filename}: commit pushes must not start the release build")
-        if "workflow_dispatch" not in triggers:
-            problems.append(f"{filename}: keep workflow_dispatch")
-    assert not problems, problems
+
+@pytest.mark.parametrize("filename", sorted(WORKFLOW_TRIGGERS))
+def test_each_workflow_starts_on_its_triggers(filename: str) -> None:
+    required, branch_push, tag_push = WORKFLOW_TRIGGERS[filename]
+    triggers = parse_workflow(WORKFLOWS / filename).get("on")
+    assert isinstance(triggers, dict), f"{filename}: on: must be a mapping"
+    assert required <= set(triggers), f"{filename}: keep {sorted(required - set(triggers))}"
+    push = triggers.get("push") if isinstance(triggers.get("push"), dict) else {}
+    branches = [_unquote(pattern) for pattern in as_list(push.get("branches"))]
+    # The filter is matched as a glob; one that misses the default branch disables the workflow
+    # silently, whether it names the branches or uses `**`.
+    missing = [
+        branch
+        for branch in DEFAULT_BRANCHES
+        if not any(fnmatch.fnmatchcase(branch, pattern) for pattern in branches)
+    ]
+    if branch_push is not None:
+        assert bool(branches) is branch_push, f"{filename}: branch push should be {branch_push}"
+    if branches:
+        assert not missing, f"{filename}: push filter misses {missing}"
+    if tag_push is not None:
+        assert bool(as_list(push.get("tags"))) is tag_push, f"{filename}: tag push"
 
 
 def test_the_release_publishes_only_from_a_tag_or_a_dispatch() -> None:
@@ -407,35 +380,3 @@ def test_the_scan_can_read_the_release_runs_it_downloads_from() -> None:
     assert permissions.get("actions") == "read", permissions
     assert permissions.get("contents") == "read", permissions
     assert permissions.get("packages") == "read", permissions
-
-
-def test_the_image_scan_runs_on_commits_and_not_only_on_a_schedule() -> None:
-    """A weekly-only scan reports a bad image days after the commit that shipped it."""
-    workflow = WORKFLOWS / SCAN_WORKFLOW
-    assert workflow.is_file(), "the image scan workflow is missing"
-    triggers = parse_workflow(workflow).get("on")
-    problems = []
-    if not isinstance(triggers, dict):
-        problems.append("on: must be a mapping")
-    else:
-        for trigger in ("schedule", "workflow_dispatch"):
-            if trigger not in triggers:
-                problems.append(f"keep the {trigger} trigger")
-        push = triggers.get("push")
-        if not isinstance(push, dict):
-            problems.append("the scan must run on a pushed commit")
-        else:
-            patterns = [_unquote(pattern) for pattern in as_list(push.get("branches"))]
-            for branch in DEFAULT_BRANCHES:
-                if not any(fnmatch.fnmatchcase(branch, pattern) for pattern in patterns):
-                    problems.append(f"the push filter misses {branch}")
-            if not as_list(push.get("tags")):
-                problems.append("a release tag must run the scan too")
-    assert not problems, f"{workflow.name}: {problems}"
-
-
-if __name__ == "__main__":  # pragma: no cover - lets the file self-check without pytest
-    for name, value in sorted(globals().items()):
-        if name.startswith("test_") and callable(value):
-            value()
-    print("workflow syntax checked")

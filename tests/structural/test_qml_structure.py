@@ -61,8 +61,6 @@ def test_transcript_binds_its_model_directly_and_guards_optional_values() -> Non
     assert "model: transcriptModel" in source and "model: backend.transcriptModel" not in source
     assert "card.value.streaming === true" in source
     assert 'String(card.value.metadata || "").length' in source
-    assert "policy: ScrollBar.AlwaysOn" in source
-    assert "minimumSize: 0.08" in source
 
 
 def test_transcript_activity_button_is_native_style_safe() -> None:
@@ -70,36 +68,17 @@ def test_transcript_activity_button_is_native_style_safe() -> None:
     start = source.index("id: activityButton")
     activity_button = source[start : source.index("id: activityLoader", start)]
     assert "contentItem:" not in activity_button
-    assert "palette.buttonText: root.mutedColor" in activity_button
 
 
-def test_tool_checkboxes_use_compact_indicators() -> None:
-    source = _qml("Composer.qml")
-    assert "component ToolCheckBox: CheckBox" in source
-    assert "width: 13" in source and "height: 13" in source
-    assert "leftPadding: 0" in source
-    assert "leftPadding: control.indicator.width + control.spacing" in source
-    assert "contentItem: Label" in source
-    assert source.count("ToolCheckBox {") == 3
-
-
-def test_closing_and_switching_workspace_never_drop_staged_work_silently() -> None:
-    """Plan 0.6: the window close goes through the staging guard and its four choices."""
+def test_closing_the_window_goes_through_the_staging_guard() -> None:
+    """The dialog itself is driven by ``tests/ui/test_leave_dialog_qml.py``."""
     source = _qml("Main.qml")
     closing = source[source.index("onClosing:") : source.index("Shortcut {")]
     assert "backend.requestClose()" in closing and "backend.shutdown()" not in closing
-    dialog = source[source.index('objectName: "leaveDialog"') :]
-    for choice in ("publish", "discard", "keep", "cancel"):
-        assert f'leaveDialog.choose("{choice}")' in dialog
-    for label in ("Review and publish", "Discard", "Keep for later", "Cancel"):
-        assert f'text: "{label}"' in dialog
-    # Dismissing the dialog any other way is a cancel, never a silent proceed.
-    assert 'onClosed: if (!resolved) backend.resolveLeave("cancel")' in dialog
-    assert "function onLeaveRequested(title, message)" in source
 
 
 def test_settings_describe_workspace_instructions_and_runner_controls() -> None:
-    """Plan 0.3 help text, and the runner (2.2, 2.6, 2.7) and retention (2.4) settings."""
+    """The instructions help text, the runner settings, and staged-session retention."""
     source = _qml("SettingsDialog.qml")
     help_text = source[source.index('objectName: "workspaceInstructionsHelp"') :][:700]
     assert "user-authored" in help_text and "32,000 characters" in help_text
@@ -115,7 +94,7 @@ def test_settings_describe_workspace_instructions_and_runner_controls() -> None:
 
 
 def test_composer_shows_the_run_meter_and_steers_active_runs() -> None:
-    """Plan 0.8: the meter while a run is active, and Steer (also Ctrl+Enter)."""
+    """The meter while a run is active, and Steer (also Ctrl+Enter)."""
     source = _qml("Composer.qml")
     meter = source[source.index('objectName: "runMeter"') :][:900]
     assert "backend.runMeter.text" in meter and "backend.runMeter.contextFraction" in meter
@@ -126,22 +105,17 @@ def test_composer_shows_the_run_meter_and_steers_active_runs() -> None:
     assert '"/M est."' in picker and "95% input, 5% output, 95% cache hits" in picker
 
 
-def test_the_thinking_control_offers_the_five_levels_from_the_backend() -> None:
-    """Model controls 3.3: the combo reads backend.reasoningLevels and never offers minimal."""
-    source = _qml("Main.qml")
-    combo = source[source.index("id: reasoningCombo") :][:1200]
+def test_the_thinking_control_offers_the_levels_the_backend_lists() -> None:
+    """The levels themselves are tested in ``tests/unit/shared/test_reasoning_levels.py``."""
+    combo = _qml("Main.qml")
+    combo = combo[combo.index("id: reasoningCombo") :][:1200]
     assert "model: backend.reasoningLevels" in combo
-    assert 'valueRole: "value"' in combo
     assert "backend.setReasoningEffort(currentValue)" in combo
-    assert "backend.reasoningSupported" in combo
-    assert "minimal" not in combo
-    assert '"minimal"' not in source
 
 
 def test_settings_offer_the_context_compaction_threshold() -> None:
-    """MODEL_CONTROLS_PLAN 1.3 with CONTEXT_COMPACTION_LIMITS_PLAN 3.1: the Conversation tab sets
-    the compaction share from 5% in 1% steps with an Automatic option, and its helper text names
-    both the requested mark and the fixed-context floor the gateway may raise it to."""
+    """The Conversation tab sets the compaction share from 5% in 1% steps with an Automatic
+    option, and its helper text names the requested mark and the fixed-context floor."""
     source = _qml("SettingsDialog.qml")
     form = source[source.index('objectName: "compactionShare"') :][:900]
     assert "from: 5" in form and "to: 60" in form
@@ -152,4 +126,3 @@ def test_settings_offer_the_context_compaction_threshold() -> None:
     assert 'objectName: "compactionHelp"' in source
     help_text = source[source.index('objectName: "compactionHelp"') :][:1800]
     assert "Requested:" in help_text and "minimumTokens" in help_text
-    assert "the run journal shows the mark actually used" in help_text

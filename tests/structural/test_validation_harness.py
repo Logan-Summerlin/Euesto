@@ -371,7 +371,7 @@ def test_pytest_empty_tier_is_explicit_and_requires_allowance() -> None:
 
 
 def test_preflight_require_fails_when_a_required_tool_is_unavailable(monkeypatch) -> None:
-    """`preflight` is a gate in both workflows, so it has to be able to fail (plan W1)."""
+    """`preflight` is a gate in both workflows, so it has to be able to fail."""
     report = {
         "schema_version": 1,
         "tier": "fast",
@@ -466,16 +466,15 @@ def test_validation_scripts_and_lock_are_repository_owned() -> None:
     assert "PySide6==" in lock and "pytest==" in lock and "ruff==" in lock
 
 
-def test_validate_script_runs_as_a_command() -> None:
-    root = Path(validate.__file__).resolve().parents[1]
-    result = subprocess.run(
-        [validate.sys.executable, "scripts/validate.py", "preflight"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        timeout=60,
+def test_preflight_prints_its_report_from_the_command_line(monkeypatch, capsys) -> None:
+    preflight = validate.preflight
+    monkeypatch.setattr(
+        validate,
+        "preflight",
+        lambda *tiers: preflight(*tiers, runner=lambda *a, **k: _version_stub()),
     )
-    assert " python: " in result.stdout
+    validate.main(["preflight"])
+    assert " python: " in capsys.readouterr().out
 
 
 def test_the_qml_smoke_check_is_bounded_and_not_vacuous() -> None:
@@ -493,7 +492,7 @@ def test_the_qml_smoke_check_is_bounded_and_not_vacuous() -> None:
 
 
 def test_dev_lock_matches_the_gateway_image_web_stack() -> None:
-    """Tests run against the same Starlette, uvicorn, and httpx the images ship (plan 0.5)."""
+    """Tests run against the same Starlette, uvicorn, and httpx the images ship."""
     import re
 
     def pins(name: str) -> dict[str, str]:

@@ -209,10 +209,3 @@ def test_compile_check_runs_once() -> None:
     assert not duplicated, (
         f"the compile tier owns the file list; drop compileall from {duplicated}"
     )
-
-
-if __name__ == "__main__":  # pragma: no cover - lets the file self-check without pytest
-    for name, value in sorted(globals().items()):
-        if name.startswith("test_") and callable(value):
-            value()
-    print("workflow budgets checked")

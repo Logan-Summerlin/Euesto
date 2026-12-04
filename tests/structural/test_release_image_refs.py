@@ -104,27 +104,22 @@ def test_a_manifest_that_cannot_be_scanned_is_refused(data: object) -> None:
         references(data)
 
 
-def test_every_scanned_reference_must_be_digest_pinned() -> None:
+@pytest.mark.parametrize(
+    ("key", "reference", "named"),
+    [
+        ("executor", TAG_ONLY, "executor"),
+        ("egress_proxy", SHORT_DIGEST, "egress_proxy"),
+        ("runners", "ghcr.io/example/runner-base:v1.1.0", "runners.base"),
+    ],
+    ids=["tag-only", "short-digest", "runner"],
+)
+def test_every_scanned_reference_must_be_digest_pinned(
+    key: str, reference: str, named: str
+) -> None:
     data = manifest(3)
-    data["executor"] = TAG_ONLY
+    data[key] = {**data["runners"], "base": reference} if key == "runners" else reference
 
-    with pytest.raises(ManifestError, match="executor is not a digest-pinned"):
-        references(data)
-
-
-def test_a_short_digest_is_not_a_digest_pin() -> None:
-    data = manifest(3)
-    data["egress_proxy"] = SHORT_DIGEST
-
-    with pytest.raises(ManifestError, match="egress_proxy is not a digest-pinned"):
-        references(data)
-
-
-def test_a_runner_reference_must_be_digest_pinned_and_is_named() -> None:
-    data = manifest(3)
-    data["runners"] = {**data["runners"], "base": "ghcr.io/example/runner-base:v1.1.0"}
-
-    with pytest.raises(ManifestError, match="runners.base is not a digest-pinned"):
+    with pytest.raises(ManifestError, match=f"{named} is not a digest-pinned"):
         references(data)
 
 
