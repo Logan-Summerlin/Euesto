@@ -10,14 +10,13 @@ parent's result allowance.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 from dataclasses import replace
 from typing import Any
 
 from server.executor import ExecutorClient
-from server.openrouter.agent import AgentTurn, agent_turn
+from server.openrouter.agent import AgentTurn, agent_turn, tool_schemas
 from server.openrouter.errors import ProviderError
 from shared.investigation import (
     INVESTIGATION_EXECUTOR_UNAVAILABLE,
@@ -33,6 +32,7 @@ from shared.investigation import (
 from shared.requests import DEFAULT_INVESTIGATION_MODEL, AgentRunRequest
 from shared.tools import INVESTIGATION_TOOLS, ToolRequest, ToolResult
 
+from .arguments import ArgumentError, parse_call_arguments, validate_arguments
 from .budgets import BudgetExceededError, RunBudget
 from .context import compact_agent_context, estimate_message_tokens
 from .redaction import Redactor
@@ -40,10 +40,10 @@ from .tool_calls import (
     Message,
     bounded_excerpt,
     bounded_tool_result,
-    parse_arguments,
     parse_tool_call,
     tool_message,
 )
+from .turns import with_provider_retries
 
 INVESTIGATION_MAX_ITERATIONS = 36
 INVESTIGATION_MAX_TOOL_CALLS = 36
@@ -66,11 +66,14 @@ INVESTIGATION_SYNTHESIS_RESERVE_TOKENS = 2_500
 INVESTIGATION_MIN_COST = 0.01
 INVESTIGATION_MIN_TURN_SECONDS = 15
 INVESTIGATION_MAX_TURN_SECONDS = 180
-INVESTIGATION_PROVIDER_ATTEMPTS = 3
 # Digest breadth: enough examined paths to orient the parent, bounded to stay small.
 INVESTIGATION_DIGEST_PATHS = 24
 # Tools whose result shows file content; every other investigation tool only lists paths.
 _CONTENT_TOOLS = frozenset({"read", "grep"})
+_SCHEMAS = {
+    schema["function"]["name"]: schema["function"]["parameters"]
+    for schema in tool_schemas("plan", INVESTIGATION_TOOLS)
+}
 SYNTHESIS_REQUEST = (
     "Stop repository exploration now. Use the evidence already gathered and return the final "
     "concise investigation summary. Do not call any tools. "
@@ -114,9 +117,8 @@ class RepositoryInvestigation:
         self.degraded = False
         self.executor_unavailable = False
         self.parent_budget_exceeded = False
-        self.pending_redactions: list[dict[str, Any]] = []
 
-    async def run(self, raw_arguments: str) -> str:
+    async def run(self, arguments: dict[str, Any]) -> str:
         """Investigate and return the parent's tool-result content: a report or a digest.
 
         Exploration stops while one iteration and enough wall time remain, so the loop always
@@ -125,7 +127,12 @@ class RepositoryInvestigation:
         """
         child: RunBudget | None = None
         try:
-            query, self.inspected = _parse_investigation_arguments(raw_arguments)
+            # The gateway validated ``arguments`` against the tool schema; only what the schema
+            # cannot express is checked here.
+            query = arguments["query"]
+            if not query.strip():
+                raise ValueError("query is required")
+            self.inspected = parse_inspected_paths(arguments.get("inspected_paths"))
             if self.parent_budget.remaining_cost * 0.5 < INVESTIGATION_MIN_COST:
                 # Refuse in the same shape as a failed investigation, so the parent can branch
                 # on ``error_code`` and still has a summary instead of an exception.
@@ -342,8 +349,8 @@ class RepositoryInvestigation:
         # Exploration keeps its floor; synthesis may only spend wall time that is really left,
         # so the child cannot overrun its own cap by one floor.
         floor = 0.0 if synthesis else float(INVESTIGATION_MIN_TURN_SECONDS)
-        delay = 1.0
-        for attempt in range(1, INVESTIGATION_PROVIDER_ATTEMPTS + 1):
+
+        async def attempt() -> AgentTurn:
             available = child.remaining_wall_seconds - reserve
             timeout = min(INVESTIGATION_MAX_TURN_SECONDS, max(floor, available))
             if timeout <= 0:
@@ -351,33 +358,25 @@ class RepositoryInvestigation:
                     "provider.timeout",
                     "Investigation wall budget is exhausted before the turn could start.",
                 )
-            try:
-                turn = await agent_turn(
-                    self.model,
-                    self.messages,
-                    self.api_key,
-                    "plan",
-                    self.request.provider_preferences,
-                    allowed_tools=allowed_tools,
-                    offered_tools=INVESTIGATION_TOOLS,
-                    turn_timeout=timeout,
-                )
-            except ProviderError as exc:
-                available = child.remaining_wall_seconds - reserve
-                if (
-                    not exc.retryable
-                    or attempt == INVESTIGATION_PROVIDER_ATTEMPTS
-                    or available - delay <= floor
-                ):
-                    raise
-                await asyncio.sleep(delay)
-                delay *= 3
-                continue
-            # The child's own limits are enforced before each step, never after a paid response.
-            child.add_usage(turn.usage, check=False)
-            self._charge_parent(turn.usage)
-            return turn
-        raise AssertionError("unreachable")
+            return await agent_turn(
+                self.model,
+                self.messages,
+                self.api_key,
+                "plan",
+                self.request.provider_preferences,
+                allowed_tools=allowed_tools,
+                offered_tools=INVESTIGATION_TOOLS,
+                turn_timeout=timeout,
+            )
+
+        turn = await with_provider_retries(
+            attempt,
+            can_wait=lambda wait: child.remaining_wall_seconds - reserve - wait > floor,
+        )
+        # The child's own limits are enforced before each step, never after a paid response.
+        child.add_usage(turn.usage, check=False)
+        self._charge_parent(turn.usage)
+        return turn
 
     def _charge_parent(self, usage: dict[str, Any]) -> None:
         """Charge the parent for a paid turn; a summary already paid for is never discarded."""
@@ -402,8 +401,9 @@ class RepositoryInvestigation:
             )
             return
         try:
-            args = parse_arguments(raw_arguments)
-        except ValueError as exc:
+            args = parse_call_arguments(sub_name, raw_arguments)
+            validate_arguments(sub_name, _SCHEMAS[sub_name], args)
+        except ArgumentError as exc:
             await self._reject(
                 sub_id,
                 sub_name,
@@ -477,10 +477,7 @@ class RepositoryInvestigation:
                 self.observed.update(found)
             else:
                 self.listed.update(found)
-        self.messages.append(self._result_message(sub_id, sub_name, result))
-        for redaction in self.pending_redactions:
-            await self.append(self.run_id, "secret.redacted", {**self.link, **redaction})
-        self.pending_redactions.clear()
+        self.messages.append(await self._result_message(sub_id, sub_name, result))
 
     async def _reject(
         self, sub_id: str, sub_name: str, raw_arguments: str, error_code: str, error: str
@@ -508,9 +505,9 @@ class RepositoryInvestigation:
             "subagent.tool_result",
             {**self.link, "result": result.to_dict(), "rejected": True},
         )
-        self.messages.append(self._result_message(sub_id, sub_name, result))
+        self.messages.append(await self._result_message(sub_id, sub_name, result))
 
-    def _result_message(self, sub_id: str, name: str, result: ToolResult) -> Message:
+    async def _result_message(self, sub_id: str, name: str, result: ToolResult) -> Message:
         """A bounded result message, debited from this investigation's evidence ledger."""
         if len(result.output) > INVESTIGATION_MAX_OUTPUT_CHARS:
             result = replace(
@@ -523,7 +520,11 @@ class RepositoryInvestigation:
         )
         text, kinds = self.redactor.redact(name, {"path": result.data.get("path")}, text)
         if kinds:
-            self.pending_redactions.append({"request_id": sub_id, "tool": name, "kinds": kinds})
+            await self.append(
+                self.run_id,
+                "secret.redacted",
+                {**self.link, "request_id": sub_id, "tool": name, "kinds": kinds},
+            )
         self.evidence_bytes += len(text.encode())
         return tool_message(sub_id, text)
 
@@ -580,19 +581,6 @@ def _child_budget(parent: RunBudget) -> RunBudget:
         min(parent.remaining_tool_calls, INVESTIGATION_MAX_TOOL_CALLS),
         "investigation",
     )
-
-
-def _parse_investigation_arguments(raw_arguments: str) -> tuple[str, tuple[str, ...]]:
-    arguments = parse_arguments(raw_arguments)
-    unknown = set(arguments) - {"query", "inspected_paths"}
-    if unknown:
-        raise ValueError(
-            f"Unknown investigate_repository arguments: {', '.join(sorted(unknown))}"
-        )
-    query = arguments.get("query")
-    if not isinstance(query, str) or not query.strip():
-        raise ValueError("query is required")
-    return query, parse_inspected_paths(arguments.get("inspected_paths"))
 
 
 def _system_prompt(child: RunBudget) -> str:

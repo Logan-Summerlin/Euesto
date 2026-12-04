@@ -227,7 +227,7 @@ def run(
 ):
     provider = Provider(turns, usage_from_payload=usage_from_payload)
     monkeypatch.setattr(runtime_module, "agent_turn", provider)
-    monkeypatch.setattr(runtime_module, "RETRY_BASE_DELAY", 0.0)
+    monkeypatch.setattr("server.agent.turns.RETRY_BASE_DELAY", 0.0)
     events = [] if events is None else events
     saved: dict = {}
 

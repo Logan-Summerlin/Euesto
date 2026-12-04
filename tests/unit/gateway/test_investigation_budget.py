@@ -87,7 +87,7 @@ def test_investigator_prompt_explains_plan_harness_and_budget(monkeypatch):
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget,
         )
@@ -145,7 +145,7 @@ def test_investigator_reserves_final_budget_for_synthesis(monkeypatch):
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget,
         )
@@ -224,7 +224,7 @@ def test_investigation_rejects_hallucinated_tool_and_recovers(monkeypatch):
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget,
         )
@@ -304,7 +304,7 @@ def test_investigation_rejects_malformed_and_non_object_json_arguments(monkeypat
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget,
         )
@@ -363,7 +363,7 @@ def test_investigation_budget_exhaustion_returns_partial_success(monkeypatch):
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget,
         )
@@ -422,7 +422,7 @@ def test_investigation_child_wall_time_is_capped_independently_of_parent(monkeyp
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "q"}),
+            {"query": "q"},
             [],
             parent_budget,
         )
@@ -562,7 +562,7 @@ def _investigate(runtime: AgentRuntime, parent_budget: RunBudget | None = None) 
             "run-1",
             make_request(),
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             parent_budget or RunBudget(100, 600, 1.0, 100, "test"),
         )
@@ -693,7 +693,7 @@ def test_transient_provider_errors_are_retried(monkeypatch):
         return None
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    monkeypatch.setattr(investigation_module.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr("server.agent.turns.asyncio.sleep", no_sleep)
     result = _investigate(make_runtime())
 
     assert len(attempts) == 3
@@ -864,7 +864,7 @@ def test_a_listing_only_investigation_survives_a_provider_error(monkeypatch):
         turns.append(kwargs["allowed_tools"])
         if len(turns) == 1:
             return _tool_turn(
-                _name_call("find-1", "find", {"query": "app"}),
+                _name_call("find-1", "find", {"glob": "*app*"}),
                 _name_call("ls-1", "ls", {"path": "src"}),
                 _name_call("status-1", "status", {}),
             )
@@ -903,7 +903,7 @@ def test_retries_and_synthesis_stay_within_the_child_wall_budget(monkeypatch):
         return None
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
-    monkeypatch.setattr(investigation_module.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr("server.agent.turns.asyncio.sleep", no_sleep)
     parent_budget = RunBudget(100, 600, 1.0, 100, "test")
     wall = investigation_module.investigation_wall_seconds(parent_budget)
 
@@ -956,7 +956,7 @@ def test_every_failure_payload_carries_a_summary_and_an_error_code():
             "run-1",
             request,
             "investigate-1",
-            json.dumps({"query": "find the relevant implementation"}),
+            {"query": "find the relevant implementation"},
             messages,
             RunBudget(100, 600, 1.0, 100, "test"),
         )

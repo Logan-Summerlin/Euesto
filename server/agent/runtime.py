@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import random
 import time
 import uuid
 from collections import OrderedDict, deque
@@ -69,16 +68,13 @@ from .session_context import (
     stable_sources,
 )
 from .tool_calls import Message, parse_tool_call, tool_message
+from .turns import PROVIDER_ATTEMPTS, with_provider_retries
 from .usage import MAX_TRACKED_SESSIONS, TurnRecord, UsageLedger, classify_cache_miss
 from .web import WebToolError, WebTools, check_url
 
 Append = Callable[[str, str, dict[str, Any]], Awaitable[Any]]
 
 MAX_PARALLEL_TOOL_CALLS = 8
-# Parent-loop provider retries: the investigation loop's policy, with jitter.
-PROVIDER_ATTEMPTS = 3
-RETRY_BASE_DELAY = 1.0
-RETRY_MULTIPLIER = 3.0
 # Compaction: the high-water mark is the smallest of the profile's working-set cap, this share
 # of the window, and what the window can still hold after one full output turn and one large
 # result; compaction returns to a third of it.
@@ -929,76 +925,71 @@ class AgentRuntime:
         """
         state = self._get_state(run_id, request)
         profile = resolve_budget_profile(request.budget_profile)
-        delay = RETRY_BASE_DELAY
+        ceiling = float(profile.turn_ceiling_seconds)
+        if turn_timeout is not None:
+            ceiling = min(ceiling, turn_timeout)
+        if stream:
+            state.streamed_turns += 1
         stepped = False
-        for attempt in range(1, PROVIDER_ATTEMPTS + 1):
-            if stream and attempt == 1:
-                state.streamed_turns += 1
+
+        async def attempt() -> AgentTurn:
             deltas = (
                 _DeltaJournal(self.append, run_id, state.streamed_turns) if stream else None
             )
-            ceiling = float(profile.turn_ceiling_seconds)
-            if turn_timeout is not None:
-                ceiling = min(ceiling, turn_timeout)
-            try:
-                turn = await agent_turn(
-                    request.model,
-                    messages,
-                    api_key,
-                    request.mode,
-                    request.provider_preferences,
-                    allowed_tools,
-                    offered_tools=state.offered,
-                    bash_description=state.bash_description,
-                    idle_timeout=float(profile.turn_idle_seconds),
-                    turn_timeout=ceiling,
-                    session_id=request.session_id or run_id,
-                    max_tokens=max_tokens,
-                    reasoning_effort=reasoning_effort,
-                    on_delta=deltas,
-                )
-                if deltas is not None:
-                    await deltas.flush()
-                return turn
-            except ProviderError as exc:
-                lower = reasoning_fallback(reasoning_effort)
-                if (
-                    exc.code == REASONING_EFFORT_REJECTED
-                    and lower is not None
-                    and not stepped
-                    and attempt < PROVIDER_ATTEMPTS
-                ):
-                    # Retry once a level down; the lower level holds for the rest of the run.
-                    stepped = True
-                    await self.append(
-                        run_id,
-                        "reasoning.effort_clamped",
-                        {
-                            "requested": reasoning_payload_effort(reasoning_effort),
-                            "sent": reasoning_payload_effort(lower),
-                            "selection": lower,
-                            "message": str(exc)[:500],
-                        },
-                    )
-                    reasoning_effort = state.effort = lower
-                    continue
-                if not exc.retryable or attempt == PROVIDER_ATTEMPTS:
-                    raise
-                wait = delay * random.uniform(0.5, 1.5)
-                await self.append(
-                    run_id,
-                    "model.retry",
-                    {
-                        "attempt": attempt,
-                        "max_attempts": PROVIDER_ATTEMPTS,
-                        "code": exc.code,
-                        "message": str(exc)[:500],
-                        "delay_seconds": round(wait, 3),
-                    },
-                )
-                await asyncio.sleep(wait)
-                delay *= RETRY_MULTIPLIER
-        raise AssertionError("unreachable")
+            turn = await agent_turn(
+                request.model,
+                messages,
+                api_key,
+                request.mode,
+                request.provider_preferences,
+                allowed_tools,
+                offered_tools=state.offered,
+                bash_description=state.bash_description,
+                idle_timeout=float(profile.turn_idle_seconds),
+                turn_timeout=ceiling,
+                session_id=request.session_id or run_id,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+                on_delta=deltas,
+            )
+            if deltas is not None:
+                await deltas.flush()
+            return turn
+
+        async def step_down(exc: ProviderError) -> bool:
+            # Retry once a level down; the lower level holds for the rest of the run.
+            nonlocal reasoning_effort, stepped
+            lower = reasoning_fallback(reasoning_effort)
+            if exc.code != REASONING_EFFORT_REJECTED or lower is None or stepped:
+                return False
+            stepped = True
+            await self.append(
+                run_id,
+                "reasoning.effort_clamped",
+                {
+                    "requested": reasoning_payload_effort(reasoning_effort),
+                    "sent": reasoning_payload_effort(lower),
+                    "selection": lower,
+                    "message": str(exc)[:500],
+                },
+            )
+            reasoning_effort = state.effort = lower
+            return True
+
+        async def on_retry(number: int, exc: ProviderError, wait: float) -> None:
+            await self.append(
+                run_id,
+                "model.retry",
+                {
+                    "attempt": number,
+                    "max_attempts": PROVIDER_ATTEMPTS,
+                    "code": exc.code,
+                    "message": str(exc)[:500],
+                    "delay_seconds": round(wait, 3),
+                },
+            )
+
+        return await with_provider_retries(attempt, step_down=step_down, on_retry=on_retry)
 
     async def _record_turn(
         self, run_id: str, request: AgentRunRequest, turn: AgentTurn, budget: RunBudget
@@ -1502,7 +1493,7 @@ class AgentRuntime:
             return False
         if name == "investigate_repository":
             return await self._investigate_repository(
-                run_id, request, request_id, raw_arguments, messages, budget
+                run_id, request, request_id, arguments, messages, budget
             )
         if name == "update_plan":
             return await self._update_plan(run_id, request_id, arguments, messages)
@@ -2043,7 +2034,7 @@ class AgentRuntime:
         run_id: str,
         request: AgentRunRequest,
         request_id: str,
-        raw_arguments: str,
+        arguments: dict[str, Any],
         messages: list[Message],
         parent_budget: RunBudget,
     ) -> bool:
@@ -2077,7 +2068,7 @@ class AgentRuntime:
                 parent_budget,
                 redactor=self._get_state(run_id, request).redactor,
             )
-            content = await investigation.run(raw_arguments)
+            content = await investigation.run(arguments)
         _note_progress(
             self._get_state(run_id, request), "investigate_repository", {}, content, False
         )

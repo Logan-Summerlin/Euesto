@@ -60,16 +60,11 @@ def normalize_investigation_path(value: object) -> str | None:
     return relative_posix_path(value.strip())
 
 
-def parse_inspected_paths(value: object) -> tuple[str, ...]:
-    """Validate the optional ``inspected_paths`` argument; raises ``ValueError`` when malformed."""
-    if value is None:
-        return ()
-    if not isinstance(value, list):
-        raise ValueError("inspected_paths must be an array of relative paths")
-    if len(value) > MAX_INSPECTED_PATHS:
-        raise ValueError(f"inspected_paths accepts at most {MAX_INSPECTED_PATHS} paths")
+def parse_inspected_paths(value: list[str] | None) -> tuple[str, ...]:
+    """Normalize the schema-validated ``inspected_paths``; a path outside the workspace raises
+    ``ValueError``."""
     paths: list[str] = []
-    for item in value:
+    for item in value or ():
         normalized = normalize_investigation_path(item)
         if normalized is None:
             raise ValueError("inspected_paths entries must be relative workspace paths")

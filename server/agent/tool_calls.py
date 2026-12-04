@@ -21,13 +21,6 @@ def parse_tool_call(call: dict[str, Any]) -> tuple[str, str, str]:
     )
 
 
-def parse_arguments(raw_arguments: str) -> dict[str, Any]:
-    arguments = json.loads(raw_arguments)
-    if not isinstance(arguments, dict):
-        raise ValueError("tool arguments must be an object")
-    return arguments
-
-
 def tool_message(tool_call_id: str, content: str) -> Message:
     return {"role": "tool", "tool_call_id": tool_call_id, "content": content}
 

@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from server.agent.arguments import ArgumentError, validate_arguments
 from server.agent.budgets import RunBudget
 from server.agent.runtime import AgentRuntime
 from server.openrouter.agent import LOCAL_TOOL_SCHEMAS, AgentTurn
@@ -91,7 +92,7 @@ def _run(monkeypatch, turns: list[AgentTurn], arguments: dict, executor=None):
             "run",
             _request(),
             "parent",
-            json.dumps(arguments),
+            arguments,
             messages,
             RunBudget(10, 120, 1.0, 10, "test"),
         )
@@ -223,9 +224,7 @@ def test_forced_synthesis_also_requests_structured_report(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "arguments, message",
     [
-        ({"query": "q", "inspected_paths": "src"}, "array"),
-        ({"query": "q", "inspected_paths": ["/etc/passwd"]}, "relative"),
-        ({"query": "q", "inspected_paths": ["../outside"]}, "relative"),
+        ({"query": "q", "inspected_paths": "src"}, "must be an array"),
         (
             {
                 "query": "q",
@@ -233,13 +232,21 @@ def test_forced_synthesis_also_requests_structured_report(monkeypatch) -> None:
             },
             "at most",
         ),
-        ({"query": "q", "path_hint": ["src"]}, "Unknown"),
+        ({"query": "q", "path_hint": ["src"]}, "unknown field"),
     ],
 )
-def test_malformed_investigation_arguments_fail_closed(monkeypatch, arguments, message) -> None:
+def test_the_schema_refuses_malformed_investigation_arguments(arguments, message) -> None:
+    schema = _investigation_schema()["function"]["parameters"]
+    with pytest.raises(ArgumentError, match=message):
+        validate_arguments("investigate_repository", schema, arguments)
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../outside"])
+def test_inspected_paths_outside_the_workspace_fail_closed(monkeypatch, path) -> None:
+    arguments = {"query": "q", "inspected_paths": [path]}
     result, prompts, _events, executor = _run(monkeypatch, [], arguments)
     assert prompts == [] and executor.requests == []
-    assert message in result["error"]
+    assert "relative" in result["error"]
     assert result["fallback"]
 
 
@@ -350,3 +357,16 @@ def test_a_rejected_nested_bash_call_shows_the_model_why(monkeypatch) -> None:
     shown = json.loads(str(result["content"]))
     assert shown["error_code"] == "investigation.tool_not_permitted"
     assert "Tool 'bash' is not permitted in repository investigation" in shown["output"]
+
+
+def test_a_nested_call_that_breaks_its_schema_never_reaches_the_executor(monkeypatch) -> None:
+    turns = [
+        _turn(calls=(_call("sub-1", "read", {"path": "a.py", "colour": "red"}),)),
+        _turn('{"summary": "Done.", "findings": []}'),
+    ]
+    _payload, prompts, _events, executor = _run(monkeypatch, turns, {"query": "Look around."})
+    assert executor.requests == []
+    [result] = [item for item in prompts[1] if item.get("role") == "tool"]
+    shown = json.loads(str(result["content"]))
+    assert shown["error_code"] == "investigation.invalid_tool_arguments"
+    assert "unknown field colour" in shown["output"]
