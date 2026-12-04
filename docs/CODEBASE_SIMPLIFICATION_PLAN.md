@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** proposed; not started. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–1 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -52,9 +52,13 @@ The goal is a smaller, more consistent and easier-to-maintain codebase that does
 
 ## Phase 0: Baseline
 
+**Done.** Baseline: `fast` 1,111 passed, `slow` 10 passed, 1,137 tests collected; `ruff`, `compile`, `qml` and `qml-smoke` passed; `docker` unavailable (no daemon).
+
 1. Install the toolchain (`python scripts/bootstrap.py`, or `pip install -r requirements-dev.lock`). Run `validate.py preflight`, then `fast`, `slow`, `ruff`, `compile`, `qml` and `qml-smoke`, and record the baseline pass/fail and test counts. If there is no Docker daemon, the docker tier is reported as unavailable, not as passed.
 
 ## Phase 1: Confirmed bugs (with regression tests)
+
+**Done.** Each fix landed in its own commit with a regression test.
 
 1. **The model prompt shows a dict where it should show the bash timeout.** `server/agent/session_context.py:161-162` formats `limits["max_command_seconds"]`. `executor/config.py:281` `limits_status()` returns a dict per limit (`docs/LIMITS.md:150` documents that shape). Read `["effective"]` in session_context. Fix the fake at `tests/unit/gateway/test_harness_loop.py:34` to use the real shape, and add a test that the prompt line contains the number.
 2. **The compile tier skips `runner/`.** Add `runner` to `scripts/validate.py` (the compile command, about line 432) and to the compileall line in `docs/TESTING.md`.

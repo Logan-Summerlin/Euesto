@@ -236,6 +236,22 @@ def test_staged_sessions_report_age_size_and_staleness(tmp_path: Path) -> None:
     assert sessions[0]["size"] == "12MB" and sessions[0]["runner"] == "python"
 
 
+def test_an_interrupted_staged_session_removal_keeps_the_record_file_whole(
+    tmp_path: Path, monkeypatch
+) -> None:
+    record_staged_session(tmp_path, "aaaaaaaaaaaa", tmp_path / "a", "python")
+    record_staged_session(tmp_path, "bbbbbbbbbbbb", tmp_path / "b", "node")
+    before = (tmp_path / "staged-sessions.json").read_text(encoding="utf-8")
+
+    def interrupted(_source, _target) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("src.runtime_manager.os.replace", interrupted)
+    with pytest.raises(OSError):
+        remove_staged_session(lambda _args: "", tmp_path, "aaaaaaaaaaaa", active_key=None)
+    assert (tmp_path / "staged-sessions.json").read_text(encoding="utf-8") == before
+
+
 def test_removing_a_staged_session_deletes_its_volumes_but_never_the_active_one(
     tmp_path: Path,
 ) -> None:

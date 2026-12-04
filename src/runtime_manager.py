@@ -423,12 +423,10 @@ def append_audit(data_dir: Path, entries: list[dict[str, object]]) -> None:
     seen = {_audit_key(item) for item in existing}
     merged = existing + [item for item in entries if _audit_key(item) not in seen]
     merged = merged[-MAX_AUDIT_ENTRIES:]
-    path = data_dir / AUDIT_FILE
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(
-        "".join(json.dumps(item, sort_keys=True) + "\n" for item in merged), encoding="utf-8"
+    _replace_text(
+        data_dir / AUDIT_FILE,
+        "".join(json.dumps(item, sort_keys=True) + "\n" for item in merged),
     )
-    os.replace(temporary, path)
 
 
 def read_audit(data_dir: Path) -> list[dict[str, object]]:
@@ -480,9 +478,19 @@ def record_staged_session(
         "runner": runner_target,
         "last_used": time.time() if now is None else now,
     }
-    path = data_dir / STAGED_SESSIONS_FILE
+    _save_staged_sessions(data_dir, sessions)
+
+
+def _save_staged_sessions(data_dir: Path, sessions: dict[str, dict]) -> None:
+    _replace_text(
+        data_dir / STAGED_SESSIONS_FILE, json.dumps(sessions, indent=1, sort_keys=True)
+    )
+
+
+def _replace_text(path: Path, text: str) -> None:
+    """Write ``text`` beside ``path`` and swap it in, so a reader never sees a partial file."""
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(sessions, indent=1, sort_keys=True), encoding="utf-8")
+    temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
 
 
@@ -562,8 +570,7 @@ def remove_staged_session(
     docker(["volume", "rm", "--force", *(f"euesto-{kind}-{key}" for kind in VOLUME_KINDS)])
     sessions = _load_staged_sessions(data_dir)
     if sessions.pop(key, None) is not None:
-        path = data_dir / STAGED_SESSIONS_FILE
-        path.write_text(json.dumps(sessions, indent=1, sort_keys=True), encoding="utf-8")
+        _save_staged_sessions(data_dir, sessions)
 
 
 def run_docker(
