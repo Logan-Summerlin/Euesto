@@ -158,8 +158,9 @@ def render_executor_facts(
                 "- git works offline: `git log` and `git blame` show history; "
                 "`git diff euesto/base` shows exactly your staged changes."
             )
-        if limits.get("max_command_seconds"):
-            lines.append(f"- Commands time out after at most {limits['max_command_seconds']}s.")
+        command_limit = limits.get("max_command_seconds")
+        if isinstance(command_limit, dict) and command_limit.get("effective"):
+            lines.append(f"- Commands time out after at most {command_limit['effective']}s.")
         if declared_checks:
             checks = "; ".join(
                 f"{name}: `{command}`" for name, command in list(declared_checks.items())[:10]

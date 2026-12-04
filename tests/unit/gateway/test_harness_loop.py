@@ -31,7 +31,15 @@ class ScriptedExecutor:
             "workspace_id": "workspace",
             "environment": {
                 "workspace_root": ".",
-                "limits": {"max_command_seconds": 900},
+                "limits": {
+                    "max_command_seconds": {
+                        "requested": None,
+                        "configured": 900,
+                        "hard_ceiling": 3600,
+                        "effective": 900,
+                        "source": "constructor",
+                    }
+                },
                 "developer_executables": ["python3", "git"],
             },
         }

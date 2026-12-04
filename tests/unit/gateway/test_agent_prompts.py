@@ -8,6 +8,7 @@ import pytest
 
 from server.agent.prompts import MAX_PROMPT_BYTES, PROMPTS, agent_prompt
 from shared.tools import PLAN_TOOLS, TOOL_NAMES
+from tests.helpers import executor_config
 
 MODE_TOOLS = {"agent": TOOL_NAMES, "plan": PLAN_TOOLS}
 
@@ -59,3 +60,16 @@ def test_executor_facts_describe_git_and_the_toolchain_only_when_available() -> 
     assert "git diff euesto/base" in rich
     assert "Toolchain image: euesto-runner-python:1.0." in rich
     assert facts(git_history={"available": True}) == facts(git_history={"available": True})
+
+
+def test_executor_facts_state_the_effective_bash_timeout_in_seconds(tmp_path) -> None:
+    from server.agent.session_context import render_executor_facts
+
+    config = executor_config(tmp_path / "source", max_command_seconds=900)
+    facts = render_executor_facts(
+        {"environment": {"limits": config.limits_status()}},
+        "agent",
+        read_bytes=32_000,
+        bash_chars=8_000,
+    )
+    assert "- Commands time out after at most 900s." in facts.splitlines()
