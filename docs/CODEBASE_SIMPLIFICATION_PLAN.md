@@ -1,6 +1,6 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–4 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+**Status:** in progress; Phases 0–5 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
 
 ## Context
 
@@ -229,6 +229,8 @@ Delete each item after re-grepping it. Items referenced only from tests are dele
    - update `QML_FILES`, `test_qml_structure.py` and the qmllint line in `TESTING.md`.
 
 ## Phase 5: Scripts, CI, Docker
+
+**Done.** `ALL_TIERS` no longer lists `collect`, which `all` never ran; its requirements are a subset of `fast`'s, so `preflight --require all` checks the same tools. Read through the shared parser, the container job's `docker` tier call inside a multi-line `run:` is now checked like the other tier steps (it passes). No Docker daemon was available, so the Compose and Dockerfile items went to the roadmap with `release.yml`.
 
 - **`scripts/validate.py`:**
   - derive `COMMAND_TIMEOUTS` from `TIER_TIMEOUTS`;
