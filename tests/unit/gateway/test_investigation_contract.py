@@ -85,7 +85,7 @@ def _run(monkeypatch, turns: list[AgentTurn], arguments: dict, executor=None):
     monkeypatch.setattr("server.agent.investigation.agent_turn", fake_agent_turn)
     executor = executor or RecordingExecutor()
     runtime = AgentRuntime(executor, object(), append)
-    runtime._api_keys["run"] = "test-key"
+    runtime._state_of("run").api_key = "test-key"
     messages: list[dict[str, object]] = []
     asyncio.run(
         runtime._investigate_repository(

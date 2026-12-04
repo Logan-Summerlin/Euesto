@@ -57,7 +57,7 @@ def make_runtime() -> AgentRuntime:
         FakeApprovals(),
         record_event,
     )
-    runtime._api_keys["run-1"] = "api-key"
+    runtime._state_of("run-1").api_key = "api-key"
     return runtime
 
 
@@ -414,7 +414,7 @@ def test_investigation_child_wall_time_is_capped_independently_of_parent(monkeyp
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
     runtime = AgentRuntime(FakeExecutor(), FakeApprovals(), append_event)
-    runtime._api_keys["run-1"] = "api-key"
+    runtime._state_of("run-1").api_key = "api-key"
     parent_budget = RunBudget(100, 1_500, 1.0, 100, "test")
 
     asyncio.run(
@@ -527,7 +527,7 @@ def test_investigation_call_budget_resets_each_turn(monkeypatch):
     assert all(item.get("summary") == "Found it." for item in turn_one[:4])
     assert "Investigation call budget exhausted (4 calls per turn)." == turn_one[4]["error"]
     assert all(item.get("summary") == "Found it." for item in turn_two)
-    assert runtime._investigation_calls == {}
+    assert runtime._state == {}
 
 
 def _read_call(call_id: str, path: str = "README.md") -> dict:
@@ -750,7 +750,7 @@ def test_investigation_results_keep_their_own_per_result_bound(monkeypatch):
 
     monkeypatch.setattr(investigation_module, "agent_turn", fake_agent_turn)
     runtime = AgentRuntime(LargeExecutor(), FakeApprovals(), record_event)
-    runtime._api_keys["run-1"] = "api-key"
+    runtime._state_of("run-1").api_key = "api-key"
     _investigate(runtime)
 
     tool_message = next(m for m in seen[1] if m.get("role") == "tool")
@@ -783,7 +783,7 @@ def _recording_runtime(executor=None) -> tuple[AgentRuntime, list[tuple[str, dic
         events.append((event_type, payload))
 
     runtime = AgentRuntime(executor or FakeExecutor(), FakeApprovals(), append_event)
-    runtime._api_keys["run-1"] = "api-key"
+    runtime._state_of("run-1").api_key = "api-key"
     return runtime, events
 
 
@@ -949,7 +949,7 @@ def test_every_failure_payload_carries_a_summary_and_an_error_code():
 
     runtime, _events = _recording_runtime()
     request = make_request()
-    runtime._investigation_calls["run-1"] = request.investigation_call_budget
+    runtime._state_of("run-1").investigation_calls = request.investigation_call_budget
     messages: list[dict] = []
     asyncio.run(
         runtime._investigate_repository(

@@ -175,27 +175,6 @@ class HighWater:
 
 
 @dataclass(slots=True)
-class RunState:
-    """Per-run facts fixed at start (offered tools, network) and the loop's own bookkeeping."""
-
-    offered: frozenset[str]
-    network: bool
-    bash_description: bool
-    redactor: Redactor
-    plan: PlanState
-    plan_key: str
-    warned: bool = False
-    empty_replies: int = 0
-    idle_turns: int = 0
-    progressed: bool = False
-    streamed_turns: int = 0
-    seen_results: set[str] = field(default_factory=set)
-    failures: dict[str, int] = field(default_factory=dict)
-    # The selection sent on this run's turns; a provider rejection steps it down (3.2).
-    effort: str | None = None
-
-
-@dataclass(slots=True)
 class SeenFile:
     """What the model has seen of one staged file, keyed by its current hash.
 
@@ -208,6 +187,65 @@ class SeenFile:
     size_bytes: int
     covered: list[tuple[int, int]] = field(default_factory=list)
     complete: bool = False
+
+
+@dataclass(slots=True)
+class FileLedger:
+    """What the model has seen this run: each path's coverage, keyed by its current hash, and
+    earlier reads by read key as (hash, tool_call_id, model text, read view)."""
+
+    seen: dict[str, SeenFile] = field(default_factory=dict)
+    reads: dict[tuple[Any, ...], tuple[str, str, str, dict[str, Any] | None]] = field(
+        default_factory=dict
+    )
+
+
+@dataclass(slots=True)
+class ContextMeter:
+    """Compaction accounting: the measured tool-schema overhead, the provider's framed-prompt
+    overhead over the local estimate, the previous turn's actual prompt, and the floor learned
+    from a compaction that could not reach the low-water mark."""
+
+    schema_tokens: int | None = None
+    prompt_overhead: int = 0
+    last_prompt_tokens: int = 0
+    last_prompt_message_count: int = 0
+    compaction_floor: int = 0
+
+
+@dataclass(slots=True)
+class RunState:
+    """Everything one run keeps, dropped when it ends: the tool shape fixed at start (offered
+    tools, network), the loop's bookkeeping, the file ledger and the context meter."""
+
+    offered: frozenset[str] = frozenset()
+    network: bool = False
+    bash_description: bool = False
+    redactor: Redactor = field(default_factory=Redactor)
+    plan: PlanState = field(default_factory=PlanState)
+    plan_key: str = ""
+    api_key: str = ""
+    steering: deque[str] = field(default_factory=deque)
+    # The executor request a cancellation interrupts.
+    active_request: str | None = None
+    run_rules: list[PermissionRule] = field(default_factory=list)
+    # investigate_repository calls this turn; each turn starts with a fresh allowance.
+    investigation_calls: int = 0
+    # The messages the next turn sends, so a re-read can tell its earlier result is still live.
+    live: list[Message] = field(default_factory=list)
+    # The cache miss the next turn is expected to cause (a rebuilt session context, compaction).
+    expected_miss: str | None = None
+    files: FileLedger = field(default_factory=FileLedger)
+    meter: ContextMeter = field(default_factory=ContextMeter)
+    warned: bool = False
+    empty_replies: int = 0
+    idle_turns: int = 0
+    progressed: bool = False
+    streamed_turns: int = 0
+    seen_results: set[str] = field(default_factory=set)
+    failures: dict[str, int] = field(default_factory=dict)
+    # The selection sent on this run's turns; a provider rejection steps it down (3.2).
+    effort: str | None = None
 
 
 class _DeltaJournal:
@@ -274,28 +312,7 @@ class AgentRuntime:
         self.plan_saver = plan_saver
         self.web = web or WebTools()
         self._state: dict[str, RunState] = {}
-        self.active_request: dict[str, str] = {}
-        self._run_rules: dict[str, list[PermissionRule]] = {}
         self._approved_budget_sessions: set[str] = set()
-        self._investigation_calls: dict[str, int] = {}
-        self._api_keys: dict[str, str] = {}
-        self._steering: dict[str, deque[str]] = {}
-        # Per run: what the agent has read of each path, keyed by the current content hash.
-        self._seen_files: dict[str, dict[str, SeenFile]] = {}
-        # Per run: (read key) -> (hash, tool_call_id, model text, read view) of earlier reads.
-        self._reads: dict[
-            str, dict[tuple[Any, ...], tuple[str, str, str, dict[str, Any] | None]]
-        ] = {}
-        self._live: dict[str, list[Message]] = {}
-        self._expected_miss: dict[str, str] = {}
-        # Compaction accounting per run: the measured tool-schema overhead, the provider's
-        # framed-prompt overhead over the local estimate, the previous turn's actual prompt, and
-        # the floor learned from a compaction that could not reach the low-water mark.
-        self._schema_tokens: dict[str, int] = {}
-        self._prompt_overhead: dict[str, int] = {}
-        self._last_prompt_tokens: dict[str, int] = {}
-        self._last_prompt_message_count: dict[str, int] = {}
-        self._compaction_floor: dict[str, int] = {}
         # Per session: the previous request (for cache classification) and cumulative usage.
         self._last_turn: OrderedDict[str, TurnRecord] = OrderedDict()
         self._session_usage: OrderedDict[str, UsageLedger] = OrderedDict()
@@ -304,19 +321,19 @@ class AgentRuntime:
 
     def steer(self, run_id: str, text: str) -> bool:
         """Queue a user message for the next model turn of an active run."""
-        queue = self._steering.get(run_id)
-        if queue is None or len(queue) >= MAX_STEERING_MESSAGES:
+        state = self._state.get(run_id)
+        if state is None or len(state.steering) >= MAX_STEERING_MESSAGES:
             return False
-        queue.append(text)
+        state.steering.append(text)
         return True
 
     def is_active(self, run_id: str) -> bool:
-        return run_id in self._steering
+        return run_id in self._state
 
     async def cancel(self, run_id: str) -> None:
-        request_id = self.active_request.get(run_id)
-        if request_id:
-            await self.executor.cancel(request_id)
+        state = self._state.get(run_id)
+        if state and state.active_request:
+            await self.executor.cancel(state.active_request)
 
     async def run(
         self,
@@ -338,21 +355,13 @@ class AgentRuntime:
             budget.restore(budget_state)
         messages = [dict(x) for x in (initial_messages or request.messages)]
         visible = [dict(x) for x in (visible_messages or request.messages)]
-        self._api_keys[run_id] = api_key
-        self._steering[run_id] = deque()
-        self._seen_files[run_id] = {}
-        self._reads[run_id] = {}
-        self._schema_tokens.pop(run_id, None)
-        self._prompt_overhead.pop(run_id, None)
-        self._last_prompt_tokens.pop(run_id, None)
-        self._last_prompt_message_count.pop(run_id, None)
-        self._compaction_floor.pop(run_id, None)
+        state = self._state[run_id] = RunState(api_key=api_key)
         try:
             await self._approve_budget_profile(run_id, request, profile, budget)
             status = await self.executor.status()
             if status.get("workspace_id") != request.workspace_id:
                 raise RuntimeError("executor workspace identity mismatch")
-            state = self._state[run_id] = self._run_state(run_id, request, status)
+            self._configure(state, run_id, request, status)
             if request.network_mode == "registries" and not state.network:
                 raise RuntimeError(
                     "The registries network mode needs a runtime started with registry access."
@@ -441,33 +450,24 @@ class AgentRuntime:
         except Exception as exc:
             await self._fail(run_id, "agent.failed", str(exc)[:2000], budget)
         finally:
-            self.active_request.pop(run_id, None)
-            self._run_rules.pop(run_id, None)
-            self._investigation_calls.pop(run_id, None)
-            self._api_keys.pop(run_id, None)
-            self._steering.pop(run_id, None)
-            self._seen_files.pop(run_id, None)
-            self._reads.pop(run_id, None)
-            self._live.pop(run_id, None)
-            self._expected_miss.pop(run_id, None)
-            self._schema_tokens.pop(run_id, None)
-            self._prompt_overhead.pop(run_id, None)
-            self._last_prompt_tokens.pop(run_id, None)
-            self._last_prompt_message_count.pop(run_id, None)
-            self._compaction_floor.pop(run_id, None)
             self._state.pop(run_id, None)
 
     def _get_state(self, run_id: str, request: AgentRunRequest) -> RunState:
         """The run's state; a call outside ``run`` (a direct test call) gets the defaults."""
         state = self._state.get(run_id)
         if state is None:
-            state = self._state[run_id] = self._run_state(run_id, request, {})
+            state = self._state[run_id] = RunState()
+            self._configure(state, run_id, request, {})
         return state
 
-    def _run_state(
-        self, run_id: str, request: AgentRunRequest, status: dict[str, Any]
-    ) -> RunState:
-        """The run's fixed tool shape: offered tools, network, and the bash description."""
+    def _state_of(self, run_id: str) -> RunState:
+        """The run's state where no request is at hand; a direct test call gets bare defaults."""
+        return self._state.setdefault(run_id, RunState(plan_key=f"run:{run_id}"))
+
+    def _configure(
+        self, state: RunState, run_id: str, request: AgentRunRequest, status: dict[str, Any]
+    ) -> None:
+        """Fix the run's tool shape: offered tools, network, and the bash description."""
         environment = status.get("environment") if isinstance(status, dict) else None
         egress = environment.get("egress") if isinstance(environment, dict) else None
         network = isinstance(egress, dict) and bool(egress.get("enabled"))
@@ -476,16 +476,13 @@ class AgentRuntime:
             request.mode, web=agent and request.workspace_config.get("web_tools") is True
         )
         bash_description = agent and bash_can_prompt(request.approval_policy, network=network)
-        plan_key = session_key(request, run_id)
-        return RunState(
-            offered,
-            network,
-            bash_description,
-            Redactor.from_workspace_config(request.workspace_config),
-            PlanState.from_dict(self.plan_loader(plan_key)),
-            plan_key,
-            effort=request.reasoning_effort,
-        )
+        state.offered = offered
+        state.network = network
+        state.bash_description = bash_description
+        state.redactor = Redactor.from_workspace_config(request.workspace_config)
+        state.plan_key = session_key(request, run_id)
+        state.plan = PlanState.from_dict(self.plan_loader(state.plan_key))
+        state.effort = request.reasoning_effort
 
     # -- layout --------------------------------------------------------------------------------
 
@@ -546,7 +543,7 @@ class AgentRuntime:
                 **sources, snapshot=render_snapshot(snapshot_data.get("snapshot") or {})
             )
             if has_layout:
-                self._expected_miss[run_id] = "session_context_changed"
+                self._get_state(run_id, request).expected_miss = "session_context_changed"
         return [prompt, {"role": "system", "content": context}, *history]
 
     async def _workspace_snapshot(
@@ -592,7 +589,7 @@ class AgentRuntime:
     ) -> None:
         run_mutated = False
         state = self._get_state(run_id, request)
-        self._live[run_id] = messages
+        state.live = messages
         try:
             while True:
                 if self.pause_requested(run_id):
@@ -600,13 +597,12 @@ class AgentRuntime:
                     await self._pause(run_id, "user.requested", budget)
                     return
                 # Steering joins between turns only, after every tool result of the last turn.
-                queue = self._steering.get(run_id)
-                while queue:
-                    messages.append({"role": "user", "content": queue.popleft()})
+                while state.steering:
+                    messages.append({"role": "user", "content": state.steering.popleft()})
                 messages = await self._maybe_compact(
                     run_id, request, api_key, messages, budget, profile
                 )
-                self._live[run_id] = messages
+                state.live = messages
                 reason = budget.wind_down_reason()
                 if reason is not None:
                     await self._wind_down(
@@ -689,7 +685,7 @@ class AgentRuntime:
                 if content.strip():
                     await self.append(run_id, "model.narration", {"text": content[:4_000]})
                 # The investigation call cap is per turn: each turn starts with a fresh allowance.
-                self._investigation_calls.pop(run_id, None)
+                state.investigation_calls = 0
                 state.progressed = False
                 output_truncated = turn.finish_reason == "length"
                 groups = tool_call_groups(turn.tool_calls)
@@ -999,7 +995,8 @@ class AgentRuntime:
         previous = self._last_turn.get(key)
         now = time.monotonic()
         model_and_mode = f"{request.model}|{request.mode}"
-        expected = self._expected_miss.pop(run_id, None)
+        state = self._get_state(run_id, request)
+        expected, state.expected_miss = state.expected_miss, None
         cause = classify_cache_miss(
             previous,
             turn.usage,
@@ -1069,16 +1066,15 @@ class AgentRuntime:
         ``estimate_message_tokens`` serializes messages only; without this the local estimate
         understates every prompt by the size of the tool list.
         """
-        cached = self._schema_tokens.get(run_id)
-        if cached is not None:
-            return cached
         state = self._get_state(run_id, request)
+        if state.meter.schema_tokens is not None:
+            return state.meter.schema_tokens
         schemas = tool_schemas(
             request.mode, state.offered, bash_description=state.bash_description
         )
         serialized = json.dumps(schemas, ensure_ascii=False, separators=(",", ":"))
         tokens = estimate_message_tokens([{"role": "system", "content": serialized}])
-        self._schema_tokens[run_id] = tokens
+        state.meter.schema_tokens = tokens
         return tokens
 
     def _observe_prompt(
@@ -1090,9 +1086,10 @@ class AgentRuntime:
             return
         schema_tokens = self._schema_overhead(run_id, request)
         overhead = max(0, prompt_tokens - estimate_message_tokens(messages) - schema_tokens)
-        self._prompt_overhead[run_id] = max(self._prompt_overhead.get(run_id, 0), overhead)
-        self._last_prompt_tokens[run_id] = prompt_tokens
-        self._last_prompt_message_count[run_id] = len(messages)
+        meter = self._get_state(run_id, request).meter
+        meter.prompt_overhead = max(meter.prompt_overhead, overhead)
+        meter.last_prompt_tokens = prompt_tokens
+        meter.last_prompt_message_count = len(messages)
 
     def _prompt_estimate(
         self, run_id: str, request: AgentRunRequest, messages: list[Message]
@@ -1101,17 +1098,17 @@ class AgentRuntime:
         previous actual prompt plus the messages added since (CONTEXT_COMPACTION_LIMITS_PLAN
         3.4). The previous actual count is a lower bound, so a provider that reports more than
         the local estimate is never ignored."""
+        meter = self._get_state(run_id, request).meter
         local = (
             estimate_message_tokens(messages)
             + self._schema_overhead(run_id, request)
-            + self._prompt_overhead.get(run_id, 0)
+            + meter.prompt_overhead
             + PROMPT_ESTIMATE_MARGIN_TOKENS
         )
-        last = self._last_prompt_tokens.get(run_id, 0)
-        if last <= 0:
+        if meter.last_prompt_tokens <= 0:
             return local
-        index = min(self._last_prompt_message_count.get(run_id, 0), len(messages))
-        return max(local, last + estimate_message_tokens(messages[index:]))
+        index = min(meter.last_prompt_message_count, len(messages))
+        return max(local, meter.last_prompt_tokens + estimate_message_tokens(messages[index:]))
 
     def _effective_high_water(
         self,
@@ -1122,7 +1119,10 @@ class AgentRuntime:
     ) -> HighWater:
         """The mark compaction actually works against, including any floor learned this run."""
         return effective_high_water(
-            request, profile, messages, learned=self._compaction_floor.get(run_id, 0)
+            request,
+            profile,
+            messages,
+            learned=self._get_state(run_id, request).meter.compaction_floor,
         )
 
     async def _fresh_status(self, run_id: str, request: AgentRunRequest) -> str:
@@ -1245,8 +1245,9 @@ class AgentRuntime:
             after_raw = estimate_message_tokens(compacted)
         # The next turn measures the compacted prompt from scratch, not against the index of the
         # pre-compaction list.
-        self._last_prompt_tokens[run_id] = 0
-        self._last_prompt_message_count[run_id] = len(compacted)
+        meter = self._get_state(run_id, request).meter
+        meter.last_prompt_tokens = 0
+        meter.last_prompt_message_count = len(compacted)
         after = self._prompt_estimate(run_id, request, compacted)
         learned = after + COMPACTION_REQUEST_RESERVE_TOKENS + COMPACTION_HYSTERESIS_TOKENS
         fits = learned <= _mark_room(request, profile)
@@ -1257,7 +1258,7 @@ class AgentRuntime:
             # compacted context one full hysteresis below the new trigger. A later compaction
             # that fits the base mark clears it again. A floor that would not fit the window is
             # never recorded: it could only fail the next check closed.
-            self._compaction_floor[run_id] = learned
+            meter.compaction_floor = learned
             await self.append(
                 run_id,
                 "context.compaction_floor",
@@ -1265,13 +1266,13 @@ class AgentRuntime:
                     "compacted_tokens": after_raw,
                     "requested_high_water_tokens": mark.requested,
                     "effective_high_water_tokens": mark.effective,
-                    "floor_tokens": self._compaction_floor[run_id],
+                    "floor_tokens": meter.compaction_floor,
                     "trigger_tokens": trigger,
                 },
             )
         else:
-            self._compaction_floor.pop(run_id, None)
-        self._expected_miss[run_id] = "compaction"
+            meter.compaction_floor = 0
+        self._get_state(run_id, request).expected_miss = "compaction"
         await self.append(
             run_id,
             "context.compacted",
@@ -1528,12 +1529,12 @@ class AgentRuntime:
             )
         else:
             if track_active:
-                self.active_request[run_id] = request_id
+                state.active_request = request_id
             try:
                 result = await self.executor.execute(tool_request)
             finally:
                 if track_active:
-                    self.active_request.pop(run_id, None)
+                    state.active_request = None
         # Coverage and guarded-write enrichment must be visible to the journaled result.
         self._observe_files(run_id, name, executor_arguments, result)
         await self.append(run_id, "tool.output", result.to_dict())
@@ -1586,7 +1587,7 @@ class AgentRuntime:
 
     async def _failure(self, run_id: str, name: str, raw_arguments: str, text: str) -> str:
         """Count a failed call; the third identical failure tells the agent to change approach."""
-        state = self._state.setdefault(run_id, _fallback_state(run_id))
+        state = self._state_of(run_id)
         key = hashlib.sha256(
             f"{name}\0{_canonical(raw_arguments)}\0{text.splitlines()[0] if text else ''}".encode()
         ).hexdigest()
@@ -1607,7 +1608,7 @@ class AgentRuntime:
         messages: list[Message],
     ) -> bool:
         """Record the session plan (3.2): gateway-local, never prompts, one-line result."""
-        state = self._state.setdefault(run_id, _fallback_state(run_id))
+        state = self._state_of(run_id)
         try:
             line = state.plan.apply(arguments)
         except PlanError as exc:
@@ -1648,7 +1649,7 @@ class AgentRuntime:
                     {"request_id": request_id, "tool": name, "query": query},
                 )
                 results = await self.web.search(
-                    self._api_keys[run_id],
+                    self._get_state(run_id, request).api_key,
                     request.model,
                     query,
                     int(arguments.get("max_results") or 5),
@@ -1713,9 +1714,7 @@ class AgentRuntime:
         self, run_id: str, request_id: str, name: str, arguments: dict[str, Any], text: str
     ) -> str:
         """Replace secrets before the result enters the history (4.5)."""
-        redacted, kinds = self._state.setdefault(
-            run_id, _fallback_state(run_id)
-        ).redactor.redact(name, arguments, text)
+        redacted, kinds = self._state_of(run_id).redactor.redact(name, arguments, text)
         if kinds:
             await self.append(
                 run_id,
@@ -1736,7 +1735,7 @@ class AgentRuntime:
             if not isinstance(requested, int) or isinstance(requested, bool) or requested > cap:
                 arguments["max_bytes"] = cap
             return arguments
-        seen = self._seen_files.get(run_id, {})
+        seen = self._state_of(run_id).files.seen
         if name in {"edit", "write"}:
             _fill_expected_hash(arguments, seen, tool=name)
         elif name == "apply_patch" and isinstance(arguments.get("operations"), list):
@@ -1753,14 +1752,15 @@ class AgentRuntime:
         self, run_id: str, name: str, arguments: dict[str, Any], result: ToolResult
     ) -> None:
         """Update the per-path coverage record from one executor result."""
-        seen = self._seen_files.setdefault(run_id, {})
+        files = self._state_of(run_id).files
+        seen = files.seen
         data = result.data or {}
         if name == "bash":
             # A command may have changed anything, including on a kept non-zero exit; the
             # agent must look again rather than trust an earlier hash or coverage record.
             if not data.get("rolled_back"):
                 seen.clear()
-                self._reads.get(run_id, {}).clear()
+                files.reads.clear()
             return
         if not result.ok:
             path = str(data.get("path") or "")
@@ -1835,7 +1835,7 @@ class AgentRuntime:
     ) -> dict[str, Any] | None:
         """The cumulative byte-coverage view of the file a read just returned."""
         path = str((result.data or {}).get("path") or "")
-        record = self._seen_files.get(run_id, {}).get(path)
+        record = self._state_of(run_id).files.seen.get(path)
         if record is None:
             return None
         return {
@@ -1911,7 +1911,8 @@ class AgentRuntime:
         cap: int = STANDARD_CODING_PROFILE.read_result_bytes - READ_OVERHEAD_BYTES,
     ) -> str:
         """A one-line note when the same range, unchanged, is still in the live context."""
-        reads = self._reads.setdefault(run_id, {})
+        state = self._state_of(run_id)
+        reads = state.files.reads
         key = read_key(arguments, cap)
         digest = str(result.data.get("sha256") or "")
         earlier = reads.get(key)
@@ -1919,7 +1920,7 @@ class AgentRuntime:
             earlier
             and earlier[3] is not None
             and earlier[0] == digest
-            and _still_live(self._live.get(run_id, []), earlier[1], earlier[2])
+            and _still_live(state.live, earlier[1], earlier[2])
         ):
             return _unchanged_note(str(arguments.get("path")), earlier[1], earlier[3])
         view = _read_view(arguments, result.data or {}, coverage)
@@ -1937,7 +1938,7 @@ class AgentRuntime:
     ) -> PermissionDecision:
         """Resolve rules and the approval policy, asking the user when they leave it open."""
         state = self._get_state(run_id, request)
-        rules = (*self.rules_loader(request.workspace_id), *self._run_rules.get(run_id, ()))
+        rules = (*self.rules_loader(request.workspace_id), *state.run_rules)
         decision = apply_approval_policy(
             resolve_permission(tool_request, request.workspace_id, rules),
             tool_request,
@@ -1975,7 +1976,7 @@ class AgentRuntime:
                 PermissionDecision.ALLOW_RUN,
                 f"run-{tool_request.run_id}-{tool_request.request_id}",
             )
-            self._run_rules.setdefault(run_id, []).append(rule)
+            state.run_rules.append(rule)
         return decision
 
     # -- persistence ---------------------------------------------------------------------------
@@ -2039,8 +2040,9 @@ class AgentRuntime:
         parent_budget: RunBudget,
     ) -> bool:
         """Run one ``investigate_repository`` call within the per-turn call cap."""
-        count = self._investigation_calls.get(run_id, 0)
-        self._investigation_calls[run_id] = count + 1
+        state = self._get_state(run_id, request)
+        count = state.investigation_calls
+        state.investigation_calls = count + 1
         limit = request.investigation_call_budget
         if count >= limit:
             # A structured refusal, not a bare error dict: the parent branches on ``error_code``
@@ -2061,17 +2063,15 @@ class AgentRuntime:
             investigation = RepositoryInvestigation(
                 self.executor,
                 self.append,
-                self._api_keys[run_id],
+                state.api_key,
                 run_id,
                 request,
                 request_id,
                 parent_budget,
-                redactor=self._get_state(run_id, request).redactor,
+                redactor=state.redactor,
             )
             content = await investigation.run(arguments)
-        _note_progress(
-            self._get_state(run_id, request), "investigate_repository", {}, content, False
-        )
+        _note_progress(state, "investigate_repository", {}, content, False)
         messages.append(tool_message(request_id, content))
         return False
 
@@ -2420,10 +2420,6 @@ def _unchanged_note(path: str, tool_call_id: str, view: dict[str, Any] | None) -
     else:
         note += " Use the earlier result for that range."
     return note
-
-
-def _fallback_state(run_id: str) -> RunState:
-    return RunState(frozenset(), False, False, Redactor(), PlanState(), f"run:{run_id}")
 
 
 def plan_note(plan_text: str) -> str:

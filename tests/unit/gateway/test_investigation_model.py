@@ -30,7 +30,7 @@ def test_repository_investigation_uses_request_model(monkeypatch) -> None:
 
     monkeypatch.setattr("server.agent.investigation.agent_turn", fake_agent_turn)
     runtime = AgentRuntime(FakeExecutor(), object(), append)
-    runtime._api_keys["run"] = "test-key"
+    runtime._state_of("run").api_key = "test-key"
 
     request = AgentRunRequest(
         model="vendor/manager",

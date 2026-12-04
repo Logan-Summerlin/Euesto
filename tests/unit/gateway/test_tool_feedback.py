@@ -418,7 +418,7 @@ def test_the_re_read_note_says_full_coverage() -> None:
         "cap_bytes": 31_000,
         "profile": "coding",
     }
-    runtime._live["run"] = [{"role": "tool", "tool_call_id": "r1", "content": "first"}]
+    runtime._state_of("run").live = [{"role": "tool", "tool_call_id": "r1", "content": "first"}]
     first = runtime._unchanged_read("run", "r1", {"path": "a"}, result, "first", coverage)
     second = runtime._unchanged_read("run", "r2", {"path": "a"}, result, "second", coverage)
     assert first == "first"
@@ -493,7 +493,7 @@ def test_the_re_read_note_is_absent_once_the_earlier_result_is_gone() -> None:
         data={"path": "a", "sha256": "a" * 64, "size_bytes": 100, "consumed_bytes": 10},
     )
     runtime._unchanged_read("run", "r1", {"path": "a"}, result, "first")
-    runtime._live["run"] = []
+    runtime._state_of("run").live = []
     assert runtime._unchanged_read("run", "r2", {"path": "a"}, result, "second") == "second"
 
 
