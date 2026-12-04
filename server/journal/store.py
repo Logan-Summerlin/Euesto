@@ -12,6 +12,18 @@ from shared.permissions import (
     PermissionRule,
 )
 
+# The ``runs.state`` values a terminal event leaves behind; nothing is journalled after one.
+TERMINAL_STATES = tuple(sorted(item.removeprefix("run.") for item in TERMINAL_EVENT_TYPES))
+
+
+def _load_json(text: object, kind: type = dict) -> Any:
+    """Stored JSON of the expected ``kind``, or ``None`` when it is unreadable or another kind."""
+    try:
+        value = json.loads(text)  # type: ignore[arg-type]
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, kind) else None
+
 
 class JournalStore:
     def __init__(
@@ -223,24 +235,16 @@ class JournalStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def nonterminal_runs(self) -> list[str]:
+    def recover_interrupted_runs(self, created_at: str) -> list[str]:
         with self._lock:
             rows = self._connection.execute(
-                "SELECT run_id FROM runs WHERE state NOT IN ('cancelled', 'failed', 'completed')"
+                "SELECT run_id, mode FROM runs WHERE state NOT IN (?, ?, ?)", TERMINAL_STATES
             ).fetchall()
-        return [str(row[0]) for row in rows]
-
-    def recover_interrupted_runs(self, created_at: str) -> list[str]:
         resumable: list[str] = []
-        for run_id in self.nonterminal_runs():
-            run = self.get_run(run_id)
+        for row in rows:
+            run_id = str(row["run_id"])
             snapshot = self.load_run_snapshot(run_id)
-            if (
-                run
-                and run["mode"] in {"plan", "agent"}
-                and snapshot
-                and snapshot["safe_to_resume"]
-            ):
+            if row["mode"] in {"plan", "agent"} and snapshot and snapshot["safe_to_resume"]:
                 self.append(
                     run_id,
                     "run.paused",
@@ -303,18 +307,21 @@ class JournalStore:
             ).fetchone()
         if not row:
             return None
-        try:
-            return {
-                "run_id": run_id,
-                "request": json.loads(row["request_json"]),
-                "messages": json.loads(row["messages_json"]),
-                "visible_messages": json.loads(row["visible_messages_json"]),
-                "budget": json.loads(row["budget_json"]),
-                "safe_to_resume": bool(row["safe_to_resume"]),
-                "updated_at": str(row["updated_at"]),
-            }
-        except (TypeError, json.JSONDecodeError):
+        request = _load_json(row["request_json"])
+        messages = _load_json(row["messages_json"], list)
+        visible = _load_json(row["visible_messages_json"], list)
+        budget = _load_json(row["budget_json"])
+        if request is None or messages is None or visible is None or budget is None:
             return None
+        return {
+            "run_id": run_id,
+            "request": request,
+            "messages": messages,
+            "visible_messages": visible,
+            "budget": budget,
+            "safe_to_resume": bool(row["safe_to_resume"]),
+            "updated_at": str(row["updated_at"]),
+        }
 
     def resumable_runs(self) -> list[str]:
         with self._lock:
@@ -364,17 +371,18 @@ class JournalStore:
             ).fetchone()
         if not row:
             return None
-        try:
-            return {
-                "session_id": session_id,
-                "workspace_id": str(row["workspace_id"]),
-                "mode": str(row["mode"]),
-                "internal_messages": json.loads(row["internal_messages_json"]),
-                "visible_messages": json.loads(row["visible_messages_json"]),
-                "updated_at": str(row["updated_at"]),
-            }
-        except (TypeError, json.JSONDecodeError):
+        internal = _load_json(row["internal_messages_json"], list)
+        visible = _load_json(row["visible_messages_json"], list)
+        if internal is None or visible is None:
             return None
+        return {
+            "session_id": session_id,
+            "workspace_id": str(row["workspace_id"]),
+            "mode": str(row["mode"]),
+            "internal_messages": internal,
+            "visible_messages": visible,
+            "updated_at": str(row["updated_at"]),
+        }
 
     def save_workspace_config(
         self, workspace_id: str, payload: dict[str, Any], updated_at: str
@@ -395,13 +403,7 @@ class JournalStore:
                 "SELECT payload_json FROM workspace_configs WHERE workspace_id = ?",
                 (workspace_id,),
             ).fetchone()
-        if not row:
-            return {}
-        try:
-            payload = json.loads(row[0])
-        except (TypeError, json.JSONDecodeError):
-            return {}
-        return dict(payload) if isinstance(payload, dict) else {}
+        return (_load_json(row[0]) if row else None) or {}
 
     def save_session_plan(
         self, session_key: str, plan: dict[str, Any], updated_at: str
@@ -422,13 +424,7 @@ class JournalStore:
             row = self._connection.execute(
                 "SELECT plan_json FROM session_plans WHERE session_key = ?", (session_key,)
             ).fetchone()
-        if not row:
-            return {}
-        try:
-            payload = json.loads(row[0])
-        except (TypeError, json.JSONDecodeError):
-            return {}
-        return dict(payload) if isinstance(payload, dict) else {}
+        return (_load_json(row[0]) if row else None) or {}
 
     def save_check_result(
         self, workspace_id: str, name: str, payload: dict[str, Any], updated_at: str
@@ -451,19 +447,15 @@ class JournalStore:
                 "WHERE workspace_id = ? ORDER BY name",
                 (workspace_id,),
             ).fetchall()
-        results = []
-        for row in rows:
-            try:
-                payload = json.loads(row["payload_json"])
-            except (TypeError, json.JSONDecodeError):
-                continue
-            if isinstance(payload, dict):
-                results.append({**payload, "name": str(row["name"]), "at": row["updated_at"]})
-        return results
+        return [
+            {**payload, "name": str(row["name"]), "at": row["updated_at"]}
+            for row in rows
+            if (payload := _load_json(row["payload_json"])) is not None
+        ]
 
     def is_terminal(self, run_id: str) -> bool:
-        events = self.events_after(run_id)
-        return bool(events and events[-1].type in TERMINAL_EVENT_TYPES)
+        run = self.get_run(run_id)
+        return bool(run and run["state"] in TERMINAL_STATES)
 
     def save_catalog(self, models: list[dict[str, Any]], fetched_at: str) -> None:
         with self._lock, self._connection:
@@ -481,13 +473,8 @@ class JournalStore:
             row = self._connection.execute(
                 "SELECT fetched_at, payload_json FROM model_catalog WHERE singleton = 1"
             ).fetchone()
-        if not row:
-            return None
-        try:
-            models = json.loads(row["payload_json"])
-        except (TypeError, json.JSONDecodeError):
-            return None
-        return (models, str(row["fetched_at"])) if isinstance(models, list) else None
+        models = _load_json(row["payload_json"], list) if row else None
+        return None if models is None else (models, str(row["fetched_at"]))
 
     def save_permission_rule(self, rule: PermissionRule) -> None:
         with self._lock, self._connection:
@@ -573,9 +560,9 @@ class JournalStore:
             """
             DELETE FROM runs WHERE run_id IN (
                 SELECT run_id FROM runs
-                WHERE state IN ('cancelled', 'failed', 'completed')
+                WHERE state IN (?, ?, ?)
                 ORDER BY updated_at, run_id LIMIT ?
             )
             """,
-            (remove,),
+            (*TERMINAL_STATES, remove),
         )

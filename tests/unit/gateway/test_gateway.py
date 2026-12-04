@@ -195,6 +195,22 @@ def test_journal_prunes_old_terminal_runs(tmp_path: Path) -> None:
     journal.close()
 
 
+def test_a_run_is_terminal_once_its_state_is(tmp_path: Path) -> None:
+    journal = JournalStore(tmp_path / "states.sqlite3")
+    journal.create_run("run", "agent", "2026-01-01T00:00:00Z")
+    assert not journal.is_terminal("run") and not journal.is_terminal("missing")
+    for event_type, terminal in (
+        ("run.started", False),
+        ("run.paused", False),
+        ("run.resumed", False),
+        ("model.delta", False),
+        ("run.completed", True),
+    ):
+        journal.append("run", event_type, "2026-01-01T00:00:01Z", {})
+        assert journal.is_terminal("run") is terminal, event_type
+    journal.close()
+
+
 def test_agent_endpoint_requires_configured_v04_executor(tmp_path: Path) -> None:
     async def scenario() -> None:
         cfg = config(tmp_path)
