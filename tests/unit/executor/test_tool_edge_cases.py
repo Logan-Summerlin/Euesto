@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
 
 from executor.errors import ExecutorToolError
 from executor.mutations import guard_shrink
+from executor.paths import UnsafePath, assert_unique_paths, normalize_relative, safe_path
 from executor.tools.edit import edit
 from executor.tools.find import find
 from executor.tools.grep import grep
@@ -22,6 +24,7 @@ def test_read_preserves_hash_and_line_ranges(tmp_path: Path) -> None:
         tmp_path, {"path": "src.py", "start_line": 2, "end_line": 3}, max_bytes=64_000
     )
     assert output == "two\nthree"
+    assert data["start_line"] == 2 and data["truncated"] is False
     assert data["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     assert data["encoding"] == "utf-8"
 
@@ -351,48 +354,28 @@ def test_search_reports_oversized_files_without_claiming_complete_scan(tmp_path:
     )
     assert "small.txt:1:needle" in output
     assert data["files_skipped_too_large"] == 1
+    assert data["files_searched"] == 1
     assert data["scan_scope_complete"] is False
 
 
-def test_find_paginates_results(tmp_path: Path) -> None:
-    for index in range(5):
-        (tmp_path / f"{index}.py").write_text("x", encoding="utf-8")
-    first, first_data = find(
-        tmp_path,
-        {"path": ".", "glob": "*.py", "max_results": 2},
-        max_results=2,
-        max_seconds=30,
-    )
-    second, second_data = find(
-        tmp_path,
-        {"path": ".", "glob": "*.py", "max_results": 2, "cursor": first_data["next_cursor"]},
-        max_results=2,
-        max_seconds=30,
-    )
-    assert first.splitlines() == ["0.py", "1.py"]
-    assert second.splitlines() == ["2.py", "3.py"]
-    assert first_data["truncated"] is True and second_data["truncated"] is True
-    assert second_data["next_cursor"]
-
-
-def test_ls_paginates_results(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("tool", "arguments"), [(find, {}), (ls, {"details": False})], ids=["find", "ls"]
+)
+def test_find_and_ls_paginate_without_listing_secrets(
+    tmp_path: Path, tool, arguments: dict
+) -> None:
     for index in range(5):
         (tmp_path / f"{index}.txt").write_text("x", encoding="utf-8")
-    first, first_data = ls(
-        tmp_path,
-        {"path": ".", "max_results": 2, "details": False},
-        max_results=2,
-        max_seconds=30,
-    )
-    second, second_data = ls(
-        tmp_path,
-        {"path": ".", "max_results": 2, "details": False, "cursor": first_data["next_cursor"]},
-        max_results=2,
-        max_seconds=30,
+    (tmp_path / ".env").write_text("secret", encoding="utf-8")
+    page = {"path": ".", "max_results": 2, **arguments}
+    first, first_data = tool(tmp_path, page, max_results=2, max_seconds=30)
+    second, second_data = tool(
+        tmp_path, {**page, "cursor": first_data["next_cursor"]}, max_results=2, max_seconds=30
     )
     assert first.splitlines() == ["0.txt", "1.txt"]
     assert second.splitlines() == ["2.txt", "3.txt"]
     assert first_data["truncated"] is True and second_data["truncated"] is True
+    assert second_data["next_cursor"]
 
 
 def test_write_reports_requested_limit_and_staging_capacity_separately(tmp_path: Path) -> None:
@@ -407,6 +390,15 @@ def test_write_reports_requested_limit_and_staging_capacity_separately(tmp_path:
     assert data["requested_write_bytes"] == 5
     assert data["max_write_bytes"] == 10
     assert data["staging_capacity_bytes"] == 20
+    with pytest.raises(ValueError, match="mutation limit"):
+        write(
+            tmp_path,
+            {"path": "large.txt", "content": "x" * 11},
+            max_bytes=10,
+            max_staging_bytes=20,
+            max_checkpoint_bytes=100_000_000,
+            max_checkpoint_files=300_000,
+        )
     with pytest.raises(ValueError, match="staging capacity"):
         write(
             tmp_path,
@@ -416,3 +408,55 @@ def test_write_reports_requested_limit_and_staging_capacity_separately(tmp_path:
             max_checkpoint_bytes=100_000_000,
             max_checkpoint_files=300_000,
         )
+
+
+@pytest.mark.parametrize(
+    "value", ["../outside", "/absolute", "C:/drive", ".ssh/id_rsa", "credentials/key"]
+)
+def test_paths_outside_the_workspace_or_into_secrets_are_refused(value: str) -> None:
+    with pytest.raises(UnsafePath):
+        normalize_relative(value)
+
+
+def test_paths_that_differ_only_in_case_collide() -> None:
+    assert_unique_paths(["src/File.py"])
+    with pytest.raises(UnsafePath, match="collision"):
+        assert_unique_paths(["src/File.py", "src/file.py"])
+
+
+def test_search_refuses_a_path_above_the_workspace(tmp_path: Path) -> None:
+    with pytest.raises(UnsafePath):
+        find(tmp_path, {"path": "../", "max_results": 1}, max_results=1, max_seconds=30)
+
+
+def test_symbolic_and_hard_links_are_refused(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_text("x", encoding="utf-8")
+    try:
+        (root / "link").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    with pytest.raises(UnsafePath, match="Symbolic links"):
+        safe_path(root, "link")
+    (root / "source").write_text("x", encoding="utf-8")
+    os.link(root / "source", root / "hard")
+    with pytest.raises(ValueError, match="hard-linked"):
+        read(root, {"path": "hard"}, max_bytes=100)
+
+
+def test_reparse_points_are_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "target").write_text("x", encoding="utf-8")
+
+    class FakeStat:
+        st_mode = 0o100644
+        st_file_attributes = 0x400
+
+    class FakeStatResult:
+        st_file_attributes = 0x400
+
+    monkeypatch.setattr("executor.paths.os.stat_result", FakeStatResult)
+    monkeypatch.setattr(Path, "lstat", lambda self: FakeStat())
+    with pytest.raises(UnsafePath, match="reparse"):
+        safe_path(tmp_path, "target")

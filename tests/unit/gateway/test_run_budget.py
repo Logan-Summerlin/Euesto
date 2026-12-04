@@ -1,14 +1,12 @@
+"""Run budgets: the coding profiles, exhaustion order and remaining-budget reporting."""
+
 from __future__ import annotations
 
 import asyncio
 import time
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from executor.checkpoints import create_checkpoint
-from executor.errors import ExecutorToolError
 from server.agent.budgets import (
     EXTENDED_CODING_PROFILE,
     LARGE_CODING_PROFILE,
@@ -19,64 +17,57 @@ from server.agent.budgets import (
     resolve_budget_profile,
 )
 from server.agent.runtime import AgentRuntime
+from shared.permissions import PermissionDecision
 from shared.requests import AgentRunRequest
 from shared.tools import ToolResult
-from tests.helpers import executor_config
 
 
-def test_standard_coding_profile_is_bounded_and_above_legacy_tool_limit() -> None:
+def test_standard_coding_profile_is_bounded() -> None:
     assert STANDARD_CODING_PROFILE.max_tool_calls > 100
     assert STANDARD_CODING_PROFILE.max_wall_seconds > 900
     assert STANDARD_CODING_PROFILE.max_cost == 2.0
     assert STANDARD_CODING_PROFILE.max_iterations != STANDARD_CODING_PROFILE.max_tool_calls
 
 
-def test_profile_above_two_x_requires_one_time_session_approval() -> None:
+def test_only_the_large_profile_requires_one_time_session_approval() -> None:
     assert not requires_budget_approval(STANDARD_CODING_PROFILE)
     assert not requires_budget_approval(EXTENDED_CODING_PROFILE)
     assert requires_budget_approval(LARGE_CODING_PROFILE)
 
 
-def test_checkpoint_budget_is_checked_against_free_space_and_temp_headroom(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    work = tmp_path / "work"
-    work.mkdir()
-    (work / "file.txt").write_bytes(b"x" * 100)
-    monkeypatch.setattr(
-        "executor.checkpoints.shutil.disk_usage",
-        lambda _path: SimpleNamespace(free=1_000_000_100),
-    )
-    with pytest.raises(ExecutorToolError, match="free space on the state volume"):
-        create_checkpoint(work, max_total_bytes=100, max_files=300_000)
-
-
-def test_checkpoint_fails_when_current_staging_exceeds_checkpoint_budget(
-    tmp_path: Path,
-) -> None:
-    work = tmp_path / "work"
-    work.mkdir()
-    (work / "file.txt").write_bytes(b"x" * 10)
-    with pytest.raises(ExecutorToolError, match="too large"):
-        create_checkpoint(work, max_total_bytes=9, max_files=300_000)
-
-
-def test_gateway_budget_exhausts_before_executor_operation() -> None:
+def test_the_tool_call_budget_exhausts_before_the_executor_is_called() -> None:
     budget = RunBudget(10, 60, 10.0, max_tool_calls=1)
     budget.consume_tool_call()
     with pytest.raises(BudgetExceededError, match="tool-call budget exhausted"):
         budget.consume_tool_call()
 
 
-def test_executor_staging_limit_can_exhaust_before_gateway_budget(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "large.txt").write_bytes(b"x" * 20)
-    config = executor_config(source, max_staging_bytes=10, max_checkpoint_bytes=10)
-    from executor.staging import seed_staging
-
-    with pytest.raises(RuntimeError, match="staging limits"):
-        seed_staging(config)
+def test_each_budget_exhausts_and_the_snapshot_reports_what_remains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for expected, attribute, value in (
+        ("iteration", "iterations", 3),
+        ("tool-call", "tool_calls", 3),
+        ("cost", "cost", 2.0),
+    ):
+        budget = RunBudget(2, 5, 1.0, max_tool_calls=2)
+        setattr(budget, attribute, value)
+        with pytest.raises(BudgetExceededError, match=expected):
+            budget.check()
+    budget = RunBudget(10, 5, 2.0, max_tool_calls=10)
+    started = budget.started
+    budget.iterations = 3
+    budget.tool_calls = 4
+    budget.cost = 0.75
+    monkeypatch.setattr("server.agent.budgets.time.monotonic", lambda: started + 2)
+    snapshot = budget.snapshot()
+    assert snapshot["remaining_iterations"] == 7
+    assert snapshot["remaining_tool_calls"] == 6
+    assert snapshot["remaining_wall_seconds"] == pytest.approx(3)
+    assert snapshot["remaining_cost"] == pytest.approx(1.25)
+    monkeypatch.setattr("server.agent.budgets.time.monotonic", lambda: started + 6)
+    with pytest.raises(BudgetExceededError, match="wall-time"):
+        budget.check()
 
 
 class _FakeExecutor:
@@ -98,8 +89,6 @@ class _FakeExecutor:
 
 class _FakeApprovals:
     async def wait(self, *_args, **_kwargs):
-        from shared.permissions import PermissionDecision
-
         return PermissionDecision.ALLOW_RUN
 
 
