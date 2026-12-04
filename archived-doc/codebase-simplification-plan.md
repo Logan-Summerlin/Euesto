@@ -1,10 +1,12 @@
 # Codebase simplification plan
 
-**Status:** in progress; Phases 0–6 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior. Update each phase in place as work lands, and move this file to `archived-doc/codebase-simplification-plan.md` once it is complete (see [README.md](README.md#plans-and-roadmap)).
+> **Archived — implemented; not normative.** Formerly `docs/CODEBASE_SIMPLIFICATION_PLAN.md`. The changes it left out and the findings it reported without changing are carried as open items in [`docs/ROADMAP.md`](../docs/ROADMAP.md); the result is summarized in [`CHANGELOG.md`](../CHANGELOG.md).
+
+**Status:** complete; Phases 0–7 done. A KISS/YAGNI pass over code, tests, and documentation that preserves behavior.
 
 ## Context
 
-Euesto has about 33k lines of application code (Python and QML), 22k lines of tests and 7.6k lines of docs. An earlier pass ([the code-simplification plan](../archived-doc/simplification-plan.md)) removed the obvious dead code. Since then, harness Phases 0–5 have added a lot, and the weight has moved into a few places:
+Euesto has about 33k lines of application code (Python and QML), 22k lines of tests and 7.6k lines of docs. An earlier pass ([the code-simplification plan](simplification-plan.md)) removed the obvious dead code. Since then, harness Phases 0–5 have added a lot, and the weight has moved into a few places:
 
 - **Oversized modules:** `server/agent/runtime.py` (2,527 lines, 17 run-keyed dicts), `src/runtime_manager.py` (1,324), `qml/Main.qml` (1,637).
 - **Duplicated logic** in every layer.
@@ -45,7 +47,7 @@ The goal is a smaller, more consistent and easier-to-maintain codebase that does
   - `src.workspace_broker.MAX_PUBLISH_BYTES`, patched by name as a string.
   - Private members tests reach into: `_investigate_repository`, `_api_keys`, `_unchanged_read`, `_live` and `_investigation_calls`.
 - `tests/ui/test_desktop_bridge_surface.py` pins the bridge. `tests/structural/test_qml_structure.py`, `QML_FILES` in `scripts/validate.py:25` and `docs/TESTING.md` list the QML files.
-- **One commit per numbered step.** Before each commit, run `python scripts/validate.py fast`, `ruff` and `compile`. Add `qml` and `qml-smoke` when the step touches desktop or QML code, and `slow` for gateway-loop, bash or runner changes. Report results verbatim. Push at the end of each phase. The command list is in [TESTING.md](TESTING.md#required-checks).
+- **One commit per numbered step.** Before each commit, run `python scripts/validate.py fast`, `ruff` and `compile`. Add `qml` and `qml-smoke` when the step touches desktop or QML code, and `slow` for gateway-loop, bash or runner changes. Report results verbatim. Push at the end of each phase. The command list is in [TESTING.md](../docs/TESTING.md#required-checks).
 - **Behaviour changes** happen only in Phase 1, and each one comes with a regression test named for the visible behaviour.
 
 ---
@@ -281,6 +283,8 @@ Delete each item after re-grepping it. Items referenced only from tests are dele
 - Test counts may fall because of merges, but every behaviour asserted today stays asserted. Track this against the Phase 0 baseline.
 
 ## Phase 7: Documentation
+
+**Done.** The four implemented plans and this one are archived with banners, and their open items are in `docs/ROADMAP.md`. `docs/ARCHITECTURE.md` owns the `server/agent/` module map; `docs/CONTRIBUTING.md` links to it and to the `AGENTS.md` change discipline. The `CHANGELOG.md` entry gives the net line counts. Final `validate.py all`: `fast` 1,126 passed, `slow` 10 passed, and `ruff`, `ruff-format`, `compile`, `qml` and `qml-smoke` passed; `collect` found 1,148 tests. There is no Docker daemon, so the docker step failed as it did at the baseline: the four runner-toolchain builds could not reach the Docker API, and the other eight container tests skipped (the baseline's four extra passes were the file-only checks now in `tests/structural/`). Run alone, the docker tier reports its fixtures unavailable. The structural greps are clean: nothing in `src/` or `app.py` imports `server`, no deleted or moved name is referenced, and the documentation, import-boundary and bridge-surface tests pass, as does the prompt test for `Commands time out after at most 900s.`
 
 - **Archive the implemented plans** to `archived-doc/` under lowercase-hyphenated names, each with an "Archived — implemented" banner:
   - `HARNESS_TOOL_FEEDBACK_PLAN` → `harness-tool-feedback-plan.md`;

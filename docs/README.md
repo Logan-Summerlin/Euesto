@@ -23,7 +23,6 @@ Each living plan and the roadmap live only in this directory, one authoritative 
 | Document | Scope |
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Completed, active, planned, deferred, and non-goal status, including open items carried from archived plans. |
-| [CODEBASE_SIMPLIFICATION_PLAN.md](CODEBASE_SIMPLIFICATION_PLAN.md) | KISS/YAGNI pass, in progress, that preserves behavior: confirmed bug fixes, dead code and duplication removal, splitting `server/agent/runtime.py`, `src/runtime_manager.py`, and `qml/Main.qml`, test-scaffolding consolidation, and archiving the implemented plans. |
 
 ## Naming and ownership rules
 

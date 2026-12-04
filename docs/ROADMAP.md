@@ -83,7 +83,7 @@ From [the agentic harness plan](../archived-doc/agentic-harness-plan.md), the pr
   - daily and monthly spending caps enforced by the gateway (7.5);
   - product naming (7.6), the organization-plan item below.
 
-From [the codebase simplification plan](CODEBASE_SIMPLIFICATION_PLAN.md):
+From [the codebase simplification plan](../archived-doc/codebase-simplification-plan.md):
 
 - changes left out because they cannot be checked without what they change:
   - restructuring `release.yml`: its publish path runs only on tag builds;

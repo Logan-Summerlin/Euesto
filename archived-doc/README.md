@@ -24,3 +24,4 @@ lowercase and hyphenated.
 | `model-controls-plan.md` | Implemented: the user-set compaction threshold, the blended cost estimate, and the five thinking levels | `docs/LIMITS.md`, `docs/ARCHITECTURE.md` |
 | `harness-tool-feedback-plan.md` | Implemented: read coverage, write confirmation, length-truncated calls, the compaction status handoff, and batch dedupe | `docs/TOOLS.md`, `docs/LIMITS.md` |
 | `context-compaction-limits-plan.md` | Implemented: the 5–60% threshold, the fixed-context floor, and compaction before any call exceeds the mark | `docs/LIMITS.md`, `docs/ARCHITECTURE.md` |
+| `codebase-simplification-plan.md` | Implemented: the Phase 1 bug fixes, dead code and duplication removal, the split gateway runtime, `src/runtime/` and QML dialogs, and the test-scaffolding consolidation; the left-out changes and reported findings carried into `docs/ROADMAP.md` | `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `AGENTS.md`, `docs/ROADMAP.md`, `CHANGELOG.md` |

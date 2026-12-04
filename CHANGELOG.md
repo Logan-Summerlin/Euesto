@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased — codebase simplification
+
+A KISS/YAGNI pass over every layer, the tests, and the documentation. The completed plan is archived as [archived-doc/codebase-simplification-plan.md](archived-doc/codebase-simplification-plan.md); the changes it left out and the findings it reported without changing are open items in `docs/ROADMAP.md`. The thirteen-tool contract, HTTP and protocol shapes, the security boundary, publication, and stored user data are unchanged; the bridge drops `fileExported`/`fileImported`, which now report through `infoRequested`.
+
+**Fixes**
+
+- The session facts tell the model the effective bash timeout (`Commands time out after at most 900s.`); they printed the whole limit record.
+- The `compile` tier compiles `runner/`, which it skipped.
+- A nested `bash` call that `investigate_repository` refuses keeps its error message; every bash result's output was blanked.
+- A bash call with under a second of wall time left winds the run down into a resumable budget pause instead of failing it.
+- Removing a staged session rewrites `staged-sessions.json` through a temporary file and an atomic replace, like recording one.
+- A runner reply marked truncated that still fits the limit keeps its text, not only the marker.
+- A stopped desktop worker no longer clears or deletes the worker that replaced it.
+- The model list shows 1M-token context windows with digit grouping instead of in exponent form.
+
+**Removed:** dead code in every layer: unused constants and sets (`SCHEMAS_BY_NAME`, `MISS_CAUSES`, `SECRET_KINDS`, `STAGED_EDIT_TOOLS`), never-passed parameters, the `"waiting"` run state, result-shape fallbacks that only test fakes used, `src/connection.py` and the `src/desktop/host.py` protocol copy, transcript row fields and run-meter keys QML never read, the stream workers' `chunk` signal, and `requirements.txt` and `requirements-dev.txt`, which nothing read (installs use the lock and `requirements-gateway.txt`).
+
+**Simplification**
+
+- **Gateway:** one helper each for executor errors, request bodies, approval rules, pauses, summary turns, approval asks, and provider retries (shared with the investigation loop); per-run state lives on `RunState`; the schemas take their bounds from the gateway constants. `server/agent/runtime.py` (2,527 lines) keeps the loop, dispatch, and run state (1,212); `compaction.py`, `file_ledger.py`, `turns.py`, `gateway_tools.py`, and `approvals.py` hold the rest.
+- **Shared and layering:** the read-only executor tool set is defined once and request fields derive from the dataclasses. The desktop no longer imports `server/`, which a structural test enforces: skill discovery moved to `src/extensions.py`, the publication-risk classifier to `src/publication_risk.py`, and the investigation report to `server/agent/investigation_report.py`.
+- **Executor and runner:** one source walk and set of no-follow flags for seeding and drift, one proxy builder and process-group kill in `runner/`, limits supplied only by `ExecutorConfig`, and one output directory.
+- **Desktop:** one worker-tracking helper, one-shot calls on `CallWorker`, one home per settings fact, and one compose runner. `src/runtime_manager.py` became the `src/runtime/` package (`images`, `docker`, `sessions`, `setup`, `manager`), and the staging service split into `staging.py` and `publication.py`.
+- **QML:** `Main.qml` (1,637 lines) keeps the window (518); the settings, model, approval, and review dialogs are their own files, every `objectName` kept.
+- **Scripts and CI:** the validator's timeouts, choices, and commands derive from one tier table, and the two workflow tests share `tests/structural/workflow_yaml.py`.
+- **Tests:** shared fakes in `tests/helpers.py`, `tests/unit/gateway/agent_fakes.py`, `tests/unit/desktop/desktop_fakes.py`, and `tests/docker/conftest.py`; duplicates merged and lookalikes parametrized; brittle styling and wording pins dropped; a new `tests/unit/runner/`; tests named for what they check. `fast` runs 1,126 tests (from 1,111), `slow` 10, and 1,148 are collected (from 1,137).
+- **Documentation:** the harness tool feedback, context compaction limits, model controls, and agentic harness plans are archived, with the agentic harness plan's Phases 6–7 as roadmap items. `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/CONTRIBUTING.md`, and `docs/TESTING.md` describe the new layout.
+
+**Net lines** (before → after): `server/` 9,379 → 9,542 (+163, of which 247 moved in from `shared/`); `shared/` 2,421 → 1,856 (−565, all moved out); `executor/` 6,759 → 6,678 (−81); `runner/` 789 → 814 (+25, the shared proxy and kill helpers); `egress/` 410 → 410; `src/` and `app.py` 10,261 → 10,532 (+271, of which 303 moved in from `shared/` and the skill parser from `server/`); `qml/` 2,018 → 2,026 (+8); `scripts/` 1,125 → 1,099 (−26); `tests/` 22,087 → 21,566 (−521); `docs/` 3,705 → 1,182 and `archived-doc/` 3,463 → 6,053 (+67 together). Application Python as a whole: 31,144 → 30,931 (−213).
+
 ## Unreleased — harness tool feedback
 
 Implements [archived-doc/harness-tool-feedback-plan.md](archived-doc/harness-tool-feedback-plan.md). The thirteen-tool surface, approval tiers, and sandbox are unchanged: `write` gains one argument and `read` loses the outline.
