@@ -194,16 +194,10 @@ class checkpointed:
             restore_checkpoint(self.work_root, self.checkpoint_id)
 
 
-def restore_checkpoint(
-    work_root: Path,
-    checkpoint_id: str,
-    *,
-    max_files: int = DEFAULT_MAX_CHECKPOINT_FILES,
-    max_total_bytes: int = DEFAULT_MAX_CHECKPOINT_BYTES,
-) -> dict[str, object]:
+def restore_checkpoint(work_root: Path, checkpoint_id: str) -> dict[str, object]:
     manifest = _load_manifest(work_root, checkpoint_id)
     raw_files = manifest.get("files")
-    if not isinstance(raw_files, dict) or len(raw_files) > max_files:
+    if not isinstance(raw_files, dict) or len(raw_files) > DEFAULT_MAX_CHECKPOINT_FILES:
         raise ExecutorToolError(
             LIMIT_EXCEEDED, "Checkpoint file count exceeds the executor limit."
         )
@@ -219,7 +213,7 @@ def restore_checkpoint(
         normalize_relative(relative)
         expected[relative] = (digest, size, mode)
     total = sum(size for _digest, size, _mode in expected.values())
-    if total > max_total_bytes:
+    if total > DEFAULT_MAX_CHECKPOINT_BYTES:
         raise ExecutorToolError(LIMIT_EXCEEDED, "Checkpoint size exceeds the executor limit.")
     expected_links = _manifest_links(manifest)
     current = visible_files(work_root)

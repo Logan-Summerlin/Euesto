@@ -271,12 +271,12 @@ main.cpp:3:10: fatal error: 'missing.h' file not found
     ],
 )
 def test_each_parser_reduces_its_fixture(output: str, expected: list[str]) -> None:
-    assert reduce_output("cmd", output).splitlines() == expected
+    assert reduce_output(output).splitlines() == expected
 
 
 def test_truncated_pytest_output_still_lists_failures() -> None:
     truncated = "FAILED tests/test_a.py::test_x - assert 1 == 2\n... [output truncated] ..."
-    assert reduce_output("pytest", truncated).splitlines() == [
+    assert reduce_output(truncated).splitlines() == [
         "pytest: summary missing (output truncated?)",
         "FAILED tests/test_a.py::test_x - assert 1 == 2",
     ]
@@ -284,7 +284,7 @@ def test_truncated_pytest_output_still_lists_failures() -> None:
 
 def test_interleaved_tools_each_contribute_a_section() -> None:
     combined = RUFF.replace("Found 2 errors.\n", "") + PYTEST + "Found 2 errors.\n"
-    lines = reduce_output("make check", combined).splitlines()
+    lines = reduce_output(combined).splitlines()
     assert lines[0] == "pytest: 1 failed, 3 passed"
     assert "ruff: Found 2 errors" in lines
 
@@ -293,12 +293,12 @@ def test_ansi_colors_are_ignored() -> None:
     colored = (
         "\x1b[31mFAILED\x1b[0m tests/t.py::test_a - boom\n\x1b[1m1 failed\x1b[0m in 0.01s\n"
     )
-    assert reduce_output("pytest", colored).splitlines()[0] == "pytest: 1 failed"
+    assert reduce_output(colored).splitlines()[0] == "pytest: 1 failed"
 
 
 def test_failures_and_total_size_are_bounded() -> None:
     many = "".join(f"FAILED tests/t.py::test_{index} - {'x' * 400}\n" for index in range(500))
-    text = reduce_output("pytest", many + "500 failed in 1s\n")
+    text = reduce_output(many + "500 failed in 1s\n")
     lines = text.splitlines()
     assert lines[-1] == f"… {500 - MAX_FAILURES} more"
     assert len(lines) == MAX_FAILURES + 2
@@ -306,5 +306,5 @@ def test_failures_and_total_size_are_bounded() -> None:
 
 
 def test_unrecognized_output_reduces_to_nothing() -> None:
-    assert reduce_output("ls", "README.md\nsrc\n") is None
-    assert reduce_output("echo", "") is None
+    assert reduce_output("README.md\nsrc\n") is None
+    assert reduce_output("") is None

@@ -18,7 +18,6 @@ MAX_LINE_CHARS = 240
 MAX_REDUCTION_CHARS = 3_000
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 C_EXTENSIONS = (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm")
-PYTHON_EXTENSIONS = (".py", ".pyi")
 
 
 @dataclass(slots=True)
@@ -47,9 +46,11 @@ class Section:
 Parser = Callable[[list[str]], Section | None]
 
 
-def reduce_output(command: str, output: str) -> str | None:
-    """Return the reduction of ``output``, or None when no parser recognizes it."""
-    del command  # detection is by output shape, so wrappers (make, npm test, tox) still work
+def reduce_output(output: str) -> str | None:
+    """Return the reduction of ``output``, or None when no parser recognizes it.
+
+    Detection is by output shape, not by command, so wrappers (make, npm test, tox) still work.
+    """
     lines = _ANSI.sub("", output[:MAX_INPUT_CHARS]).splitlines()
     sections = [section for parser in PARSERS if (section := parser(lines)) is not None]
     if not sections:

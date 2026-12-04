@@ -45,7 +45,6 @@ BASE_ENVIRONMENT = {
     "PYTHONUTF8": "1",
     "PYTHONDONTWRITEBYTECODE": "1",
 }
-_OutputBuffer = OutputBuffer
 
 
 class RunnerUnavailable(OSError):
@@ -170,7 +169,7 @@ class BashRunner:
             restore_checkpoint(root, checkpoint_id)
         combined = self._model_output(stdout, stderr, max_output)
         log_path = outcome["log_path"]
-        reduction = reduce_output(command, _read_log(root, log_path) or _joined(stdout, stderr))
+        reduction = reduce_output(_read_log(root, log_path) or _joined(stdout, stderr))
         return combined, {
             "log_path": log_path,
             "log_bytes": outcome["log_bytes"],
@@ -336,7 +335,7 @@ class BashRunner:
             raise RunnerUnavailable("The runner is not reachable.") from exc
 
     @staticmethod
-    def _model_output(stdout: _OutputBuffer, stderr: _OutputBuffer, max_output: int) -> str:
+    def _model_output(stdout: OutputBuffer, stderr: OutputBuffer, max_output: int) -> str:
         if not stdout.truncated and not stderr.truncated:
             combined = (
                 stdout.bytes()
@@ -397,18 +396,6 @@ class BashRunner:
                 )
             environment[key] = value
         return environment
-
-    @staticmethod
-    async def _write_stdin(process: asyncio.subprocess.Process, value: str | None) -> None:
-        if value is None or process.stdin is None:
-            return
-        try:
-            process.stdin.write(value.encode("utf-8"))
-            await process.stdin.drain()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        finally:
-            process.stdin.close()
 
     async def cancel(self, request_id: str) -> bool:
         if request_id not in self._tasks:

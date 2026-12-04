@@ -623,7 +623,7 @@ def execute(
                 timeout=timeout,
             )
             code = result.returncode
-        except (FileNotFoundError, OSError) as exc:
+        except OSError as exc:
             code, detail = 127, f"unavailable: {type(exc).__name__}"
         except subprocess.TimeoutExpired:
             code, detail = 124, f"failed: timed out after {timeout}s"

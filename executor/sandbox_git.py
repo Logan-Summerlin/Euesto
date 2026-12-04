@@ -29,6 +29,7 @@ import time
 import zlib
 from pathlib import Path
 
+from .atomic_io import atomic_write_bytes
 from .staging import Snapshot
 
 GIT = "git"
@@ -416,8 +417,6 @@ def _remove(path: Path) -> None:
 
 
 def _save_state(state_root: Path, state: dict[str, object]) -> None:
-    from .atomic_io import atomic_write_bytes
-
     state_root.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(
         state_root / STATE_FILE,

@@ -375,7 +375,7 @@ def test_bash_large_stderr_and_mixed_streams_are_accounted_separately(tmp_path: 
 
 
 def test_output_buffer_keeps_head_and_tail_beyond_its_limit() -> None:
-    buffer = bash_tool._OutputBuffer(8)
+    buffer = bash_tool.OutputBuffer(8)
     buffer.append(b"abcdefghijk")
     assert buffer.truncated and buffer.total == 11
     assert b"output truncated" in buffer.bytes()

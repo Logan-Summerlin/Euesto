@@ -82,8 +82,6 @@ class StateStore:
     def load(self) -> Baseline | None:
         try:
             data = json.loads((self.root / BASELINE_FILE).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return None
         except (OSError, UnicodeError, json.JSONDecodeError):
             return None
         if not isinstance(data, dict) or data.get("schema") != STATE_SCHEMA:

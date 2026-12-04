@@ -59,13 +59,9 @@ class WorkspaceChange:
     staged_mode: int | None = None
 
     @property
-    def mode_changed(self) -> bool:
-        return self.base_mode != self.staged_mode
-
-    @property
     def permission_changed(self) -> bool:
         """An existing file whose mode changed (new files report their mode as created)."""
-        return self.operation == "update" and self.mode_changed
+        return self.operation == "update" and self.base_mode != self.staged_mode
 
 
 def sha256_file(path: Path) -> str:
@@ -239,12 +235,6 @@ def clear_staging(work_root: Path) -> None:
         else:
             child.unlink()
     clear_hash_cache(work_root)
-
-
-def discard_staging(config: ExecutorConfig) -> Snapshot:
-    """Empty the staging area and reseed it from the read-only source."""
-    clear_staging(config.work_root)
-    return seed_staging(config)
 
 
 def advance_published_staging(
