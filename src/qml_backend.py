@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QWindow
 
 from .desktop import (
@@ -506,11 +507,11 @@ class DesktopBridge(QObject):
 
     @Slot(str)
     def importConversation(self, value: str) -> None:
-        self.history.import_file(value)
+        self.history.import_file(local_path(value))
 
     @Slot(str, str)
     def exportConversation(self, value: str, format_name: str = "json") -> None:
-        self.history.export_file(value, format_name)
+        self.history.export_file(local_path(value), format_name)
 
     # -- generation --------------------------------------------------------------------
 
@@ -618,10 +619,11 @@ class DesktopBridge(QObject):
     def selectWorkspace(self, value: str) -> None:
         if self.generation.running or self.staging.busy:
             return
-        if self.runtime.is_current_workspace(value):
-            self.runtime.select_workspace(value)
+        path = local_path(value)
+        if self.runtime.is_current_workspace(path):
+            self.runtime.select_workspace(path)
             return
-        self.staging.guard_leave(lambda: self.runtime.select_workspace(value), closing=False)
+        self.staging.guard_leave(lambda: self.runtime.select_workspace(path), closing=False)
 
     @Slot()
     def retryRuntime(self) -> None:
@@ -707,3 +709,9 @@ class DesktopBridge(QObject):
         application = QGuiApplication.instance()
         if application:
             application.quit()
+
+
+def local_path(value: str) -> Path | None:
+    """The local path a QML file URL (or plain path) names; services take paths, not URLs."""
+    local = QUrl(value).toLocalFile() if value.startswith("file:") else value
+    return Path(local) if local else None

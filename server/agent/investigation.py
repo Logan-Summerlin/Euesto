@@ -18,7 +18,13 @@ from typing import Any
 from server.executor import ExecutorClient
 from server.openrouter.agent import AgentTurn, agent_turn, tool_schemas
 from server.openrouter.errors import ProviderError
-from shared.investigation import (
+from shared.requests import DEFAULT_INVESTIGATION_MODEL, AgentRunRequest
+from shared.tools import INVESTIGATION_TOOLS, ToolRequest, ToolResult
+
+from .arguments import ArgumentError, parse_call_arguments, validate_arguments
+from .budgets import BudgetExceededError, RunBudget
+from .context import compact_agent_context, estimate_message_tokens
+from .investigation_report import (
     INVESTIGATION_EXECUTOR_UNAVAILABLE,
     INVESTIGATION_FAILED,
     REPORT_FORMAT_INSTRUCTIONS,
@@ -29,12 +35,6 @@ from shared.investigation import (
     reinspection_target,
     stop_reason_for,
 )
-from shared.requests import DEFAULT_INVESTIGATION_MODEL, AgentRunRequest
-from shared.tools import INVESTIGATION_TOOLS, ToolRequest, ToolResult
-
-from .arguments import ArgumentError, parse_call_arguments, validate_arguments
-from .budgets import BudgetExceededError, RunBudget
-from .context import compact_agent_context, estimate_message_tokens
 from .redaction import Redactor
 from .tool_calls import (
     Message,

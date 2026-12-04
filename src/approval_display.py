@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from shared.publication_risk import (
+from .publication_risk import (
     FLAG_LABELS,
     classify_manifest,
     manifest_secrets,

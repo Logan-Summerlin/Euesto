@@ -7,16 +7,16 @@ import pytest
 
 from server.agent.arguments import ArgumentError, validate_arguments
 from server.agent.budgets import RunBudget
-from server.agent.runtime import AgentRuntime
-from server.openrouter.agent import LOCAL_TOOL_SCHEMAS, AgentTurn
-from shared.events import EventEnvelope
-from shared.investigation import (
+from server.agent.investigation_report import (
     MAX_FINDINGS,
     MAX_INSPECTED_PATHS,
     parse_inspected_paths,
     parse_investigation_report,
     reinspection_target,
 )
+from server.agent.runtime import AgentRuntime
+from server.openrouter.agent import LOCAL_TOOL_SCHEMAS, AgentTurn
+from shared.events import EventEnvelope
 from shared.permissions import PermissionDecision, resolve_permission
 from shared.requests import DEFAULT_INVESTIGATION_MODEL, AgentRunRequest
 from shared.tools import MUTATION_TOOLS, READ_TOOLS, ToolRequest, ToolResult

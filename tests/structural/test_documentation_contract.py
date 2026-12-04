@@ -180,7 +180,7 @@ def test_readme_search_and_list_default_matches_code() -> None:
 
 
 def test_investigation_hint_and_findings_bounds_are_documented() -> None:
-    from shared.investigation import (
+    from server.agent.investigation_report import (
         MAX_FINDING_JUSTIFICATION_CHARS,
         MAX_FINDINGS,
         MAX_INSPECTED_PATHS,

@@ -16,12 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Slot
 
-from shared.publication_risk import (
-    FLAG_LABELS,
-    classify_manifest,
-    needs_confirmation,
-    review_order,
-)
 from shared.tools import PublishManifest
 
 from ..approval_display import (
@@ -31,6 +25,12 @@ from ..approval_display import (
     staged_conflicts,
 )
 from ..gateway_client import GatewayClient
+from ..publication_risk import (
+    FLAG_LABELS,
+    classify_manifest,
+    needs_confirmation,
+    review_order,
+)
 from ..settings import app_data_dir
 from ..workers import CallWorker, PublicationWorker, staging_worker, track
 from .publication import PublicationMixin

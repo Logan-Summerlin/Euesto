@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 
@@ -28,6 +29,10 @@ MAX_WORKSPACE_CONFIG_BYTES = 128_000
 # Bounds on the conversation a chat or agent request carries.
 MAX_REQUEST_MESSAGES = 500
 MAX_REQUEST_CONTEXT_BYTES = 2_000_000
+# Active skills: discovered on the desktop, sent with a run, rendered by the gateway.
+SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+SKILL_SCOPES = frozenset({"global", "workspace"})
+MAX_SKILL_BYTES = 128_000
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,7 +7,7 @@ This is the authoritative description of how the components fit together and whe
 | Area | Owner | Rule |
 |---|---|---|
 | Presentation | `qml/` | Qt Quick composition only. No security or persistence policy. |
-| Desktop adapter and services | `src/` | Uses `shared/`. Reaches the gateway and the publication path through explicit clients. |
+| Desktop adapter and services | `src/` | Uses `shared/`; never imports `server/`. Discovers skills and classifies publication risk. Reaches the gateway and the publication path through explicit clients. |
 | Bootstrap | `app.py` | Wires the desktop application. No domain policy. |
 | Gateway | `server/` | Owns provider access and the agent loop. Has no workspace mount. |
 | Executor (control plane) | `executor/` | Owns file tools, staging, checkpoints, baselines, manifests. Does not import desktop or gateway internals. |

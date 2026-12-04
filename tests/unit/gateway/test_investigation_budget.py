@@ -13,14 +13,14 @@ from server.agent.budgets import (
     BudgetExceededError,
     RunBudget,
 )
-from server.agent.runtime import AgentRuntime
-from server.executor.client import ExecutorUnavailable
-from server.openrouter.agent import AgentTurn
-from shared.investigation import (
+from server.agent.investigation_report import (
     INVESTIGATION_CALL_LIMIT,
     INVESTIGATION_FAILED,
     InvestigationResult,
 )
+from server.agent.runtime import AgentRuntime
+from server.executor.client import ExecutorUnavailable
+from server.openrouter.agent import AgentTurn
 from shared.requests import AgentRunRequest
 from shared.tools import ToolResult
 

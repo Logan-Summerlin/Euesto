@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from shared.publication_risk import (
+from src.publication_risk import (
     LARGE_DELETION_FILES,
     classify_manifest,
     classify_operation,

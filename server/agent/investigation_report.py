@@ -1,4 +1,4 @@
-"""Framework-neutral structures for the ``investigate_repository`` tool.
+"""The ``investigate_repository`` report: its structures, bounds, and parser.
 
 The parent agent may pass ``inspected_paths`` (files or directories whose contents it already
 has) so the investigator does not re-walk them, and receives structured ``findings`` it can
@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .coercion import relative_posix_path
+from shared.coercion import relative_posix_path
 
 MAX_INSPECTED_PATHS = 50
 MAX_INSPECTED_PATH_CHARS = 512

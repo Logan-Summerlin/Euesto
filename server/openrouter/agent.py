@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from server.agent.investigation_report import MAX_INSPECTED_PATH_CHARS, MAX_INSPECTED_PATHS
 from server.agent.plan import (
     MAX_PLAN_NOTE_CHARS,
     MAX_PLAN_STEPS,
@@ -24,7 +25,6 @@ from server.agent.plan import (
     STEP_STATUSES,
 )
 from server.agent.web import MAX_SEARCH_RESULTS, MAX_URL_CHARS
-from shared.investigation import MAX_INSPECTED_PATH_CHARS, MAX_INSPECTED_PATHS
 from shared.requests import reasoning_payload_effort
 from shared.tools import mode_tools
 

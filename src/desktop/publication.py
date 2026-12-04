@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QTimer, Slot
 
-from shared.publication_risk import classify_manifest, needs_confirmation
 from shared.tools import PublishManifest
 
 from ..approval_display import publication_summary
 from ..gateway_client import GatewayClient
+from ..publication_risk import classify_manifest, needs_confirmation
 from ..workers import PublicationWorker, track
 from ..workspace_broker import BrokerError
 

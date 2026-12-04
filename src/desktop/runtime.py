@@ -29,7 +29,6 @@ from ..settings import (
 from ..storage import Storage
 from ..workers import CallWorker, track
 from ..workspace_broker import BrokerError, canonical_workspace, workspace_id
-from .conversations import local_path
 
 if TYPE_CHECKING:
     from ..qml_backend import DesktopBridge
@@ -187,9 +186,8 @@ class RuntimeService(QObject):
 
     # -- workspace and gateway configuration --------------------------------------------
 
-    def is_current_workspace(self, value: str) -> bool:
-        """Whether ``value`` names the workspace already selected (no staged work at risk)."""
-        local = local_path(value)
+    def is_current_workspace(self, local: Path | None) -> bool:
+        """Whether ``local`` names the workspace already selected (no staged work at risk)."""
         if local is None or not self.workspace_path:
             return False
         try:
@@ -197,8 +195,7 @@ class RuntimeService(QObject):
         except BrokerError:
             return False
 
-    def select_workspace(self, value: str) -> None:
-        local = local_path(value)
+    def select_workspace(self, local: Path | None) -> None:
         if local is None:
             return
         try:

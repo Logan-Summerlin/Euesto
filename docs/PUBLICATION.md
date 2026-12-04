@@ -40,7 +40,7 @@ A conflict is listed by `status` and in the desktop with base, host, and staged 
 
 ## Risk flags
 
-Each manifest operation is classified before review (`shared/publication_risk.py`):
+Each manifest operation is classified before review (`src/publication_risk.py`):
 
 | Flag | Files |
 |---|---|

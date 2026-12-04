@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
-from .secret_scan import find_secrets
+from shared.secret_scan import find_secrets
 
 RISK_FLAGS = ("host_executable", "dependency", "policy", "binary", "large_deletion")
 CONFIRM_FLAGS = frozenset({"host_executable", "dependency", "policy"})

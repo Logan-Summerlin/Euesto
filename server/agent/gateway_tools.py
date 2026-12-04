@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from shared.investigation import INVESTIGATION_CALL_LIMIT, InvestigationResult
 from shared.requests import AgentRunRequest
 
 from .budgets import (
@@ -14,6 +13,7 @@ from .budgets import (
     RunBudget,
 )
 from .investigation import RepositoryInvestigation
+from .investigation_report import INVESTIGATION_CALL_LIMIT, InvestigationResult
 from .plan import PlanError
 from .results import (
     bound_text,

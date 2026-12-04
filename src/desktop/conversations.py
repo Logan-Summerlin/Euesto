@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QTimer, QUrl
+from PySide6.QtCore import QObject, QTimer
 
 from ..context_utils import compact_messages, context_source, estimate_tokens
 from ..controllers import ConversationController
@@ -210,8 +210,7 @@ class ConversationService(QObject):
 
     # -- import and export -------------------------------------------------------------
 
-    def import_file(self, value: str) -> None:
-        path = local_path(value)
+    def import_file(self, path: Path | None) -> None:
         if not path or self._busy:
             return
         try:
@@ -225,9 +224,8 @@ class ConversationService(QObject):
         self.load(conversation_id)
         self.host.fileImported.emit(path.name)
 
-    def export_file(self, value: str, format_name: str = "json") -> None:
+    def export_file(self, path: Path | None, format_name: str = "json") -> None:
         conversation = self.current()
-        path = local_path(value)
         if not conversation or not path or self._busy:
             return
         if not path.suffix:
@@ -379,11 +377,6 @@ class ConversationService(QObject):
         self.transcript_model.replace(self.transcript, reset=force_reset)
         self.host.transcriptChanged.emit()
         self.host.stateChanged.emit()
-
-
-def local_path(value: str) -> Path | None:
-    local = QUrl(value).toLocalFile() if value.startswith("file:") else value
-    return Path(local) if local else None
 
 
 def usage_text(usage: dict[str, Any]) -> str:

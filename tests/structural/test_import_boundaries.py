@@ -26,6 +26,12 @@ def test_framework_neutral_and_executor_layers_do_not_import_application_layers(
                 ), path
 
 
+def test_the_desktop_does_not_import_the_gateway() -> None:
+    for path in [ROOT / "app.py", *(ROOT / "src").rglob("*.py")]:
+        imports = _imports(path)
+        assert not any(name == "server" or name.startswith("server.") for name in imports), path
+
+
 def test_egress_proxy_is_standalone_standard_library_code() -> None:
     internal = ("src", "server", "shared", "executor")
     for path in (ROOT / "egress").rglob("*.py"):

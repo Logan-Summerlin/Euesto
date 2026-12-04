@@ -266,12 +266,12 @@ def test_runtime_select_workspace_resets_session_and_rejects_unsafe_paths(
     resets: list[int] = []
     host.generation.reset_for_workspace_change = lambda: resets.append(1)
     runtime = _runtime(host, storage)
-    runtime.select_workspace("/")
+    runtime.select_workspace(Path("/"))
     assert host.errorRequested.calls[-1][0] == "Unsafe workspace" and resets == []
     workspace = tmp_path / "projects" / "demo"
     workspace.mkdir(parents=True)
     runtime.health_worker = object()  # a check is in flight: the new check is queued behind it
-    runtime.select_workspace(str(workspace))
+    runtime.select_workspace(workspace)
     assert runtime.workspace_path == str(workspace.resolve()) and resets == [1]
     assert storage.get_setting("workspace_path") == str(workspace.resolve())
     assert runtime.target_identity == workspace_id(workspace)
