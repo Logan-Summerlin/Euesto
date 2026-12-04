@@ -8,6 +8,7 @@ import unicodedata
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
+from runner.process import OUTPUT_DIRECTORY
 from shared import policy
 from shared.policy import matches_publish_glob as matches_publish_glob
 
@@ -54,7 +55,6 @@ SECRET_GLOBS = (
     "secrets.*",
 )
 _extra_secret_globs: tuple[str, ...] = ()
-OUTPUT_DIRECTORY = ".euesto-output"
 # Matched against every path segment, so only names that are unambiguously metadata,
 # dependency, or cache directories belong here. A bare "env" is deliberately absent:
 # real source trees use env/ for configuration and loaders, and silently dropping it

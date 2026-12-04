@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from executor.app import ExecutorService
-from executor.paths import OUTPUT_DIRECTORY
 from executor.state import WorkspaceIdentityMismatch
+from runner.process import OUTPUT_DIRECTORY
 from shared.tools import PublicationReceipt, ToolRequest
 from tests.helpers import executor_config
 

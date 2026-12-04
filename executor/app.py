@@ -635,14 +635,17 @@ def create_app(
             executor.runner_executables = await probe_runner(
                 list(DEVELOPER_EXECUTABLE_CANDIDATES)
             )
+        workspace_status = executor.workspace_status()
         return JSONResponse(
             {
                 "ready": True,
                 "workspace_id": resolved.workspace_id,
                 "snapshot_id": executor.snapshot.snapshot_id,
                 "tools": sorted(EXECUTOR_TOOLS),
-                "environment": _environment_context(resolved, executor),
-                "workspace_status": executor.workspace_status(),
+                "environment": _environment_context(
+                    resolved, executor, unpublished_changes=bool(workspace_status["staged"])
+                ),
+                "workspace_status": workspace_status,
             }
         )
 
@@ -784,7 +787,7 @@ def _snapshot_response(snapshot: Snapshot) -> JSONResponse:
 
 
 def _environment_context(
-    config: ExecutorConfig, executor: ExecutorService
+    config: ExecutorConfig, executor: ExecutorService, *, unpublished_changes: bool
 ) -> dict[str, object]:
     snapshot = executor.snapshot
     if config.runner_socket is not None:
@@ -796,10 +799,6 @@ def _environment_context(
             for name in DEVELOPER_EXECUTABLE_CANDIDATES
             if shutil.which(name, path="/usr/local/bin:/usr/bin:/bin") is not None
         ]
-    try:
-        unpublished_changes = bool(workspace_changes(snapshot, config.work_root))
-    except (OSError, ValueError):
-        unpublished_changes = True
     try:
         headroom = shutil.disk_usage(config.work_root).free
     except OSError:

@@ -61,6 +61,20 @@ class OutputBuffer:
                 self.tail[0] = first[excess:]
                 self.tail_bytes -= excess
 
+    @classmethod
+    def from_wire(cls, text: str, total: int, truncated: bool, limit: int) -> OutputBuffer:
+        """Rebuild a buffer from a runner reply, re-bounding every field it reports.
+
+        A reply marked truncated stays truncated even when its text fits ``limit``.
+        """
+        buffer = cls(limit)
+        buffer.append(text.encode("utf-8"))
+        buffer.total = max(buffer.total, total)
+        if truncated and not buffer._truncated:
+            buffer._truncated = True
+            buffer.head, buffer._full = buffer._full, bytearray()
+        return buffer
+
     def bytes(self) -> bytes:
         if not self._truncated:
             return bytes(self._full)

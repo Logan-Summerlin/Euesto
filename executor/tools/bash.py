@@ -420,24 +420,22 @@ class BashRunner:
 def _remote_outcome(message: dict, max_output: int) -> dict[str, object]:
     """Rebuild bounded buffers from the runner's reply; the runner itself is not trusted, so
     every field is re-bounded here."""
-    buffers = []
-    for name in ("stdout", "stderr"):
-        buffer = OutputBuffer(max_output)
-        buffer.append(str(message.get(name) or "").encode("utf-8"))
-        buffer.total = max(buffer.total, int(message.get(f"{name}_bytes") or 0))
-        if message.get(f"{name}_truncated") and not buffer.truncated:
-            buffer._truncated = True
-            buffer.head = bytearray(buffer.bytes())
-            buffer.tail.clear()
-            buffer.tail_bytes = 0
-        buffers.append(buffer)
+    stdout, stderr = (
+        OutputBuffer.from_wire(
+            str(message.get(name) or ""),
+            int(message.get(f"{name}_bytes") or 0),
+            bool(message.get(f"{name}_truncated")),
+            max_output,
+        )
+        for name in ("stdout", "stderr")
+    )
     exit_code = message.get("exit_code")
     log_path = message.get("log_path")
     return {
         "exit_code": exit_code if isinstance(exit_code, int) else None,
         "timed_out": bool(message.get("timed_out")),
-        "stdout": buffers[0],
-        "stderr": buffers[1],
+        "stdout": stdout,
+        "stderr": stderr,
         "log_path": log_path if isinstance(log_path, str) else None,
         "log_bytes": int(message.get("log_bytes") or 0),
         "log_truncated": bool(message.get("log_truncated")),

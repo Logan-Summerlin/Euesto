@@ -390,6 +390,13 @@ def test_output_buffer_keeps_head_and_tail_beyond_its_limit() -> None:
     assert b"output truncated" in buffer.bytes()
 
 
+def test_a_runner_reply_marked_truncated_keeps_its_text() -> None:
+    reply = {"stdout": "kept", "stdout_bytes": 9_000, "stdout_truncated": True}
+    stdout = bash_tool._remote_outcome(reply, 1_000)["stdout"]
+    assert stdout.truncated and stdout.total == 9_000
+    assert stdout.bytes().startswith(b"kept") and b"output truncated" in stdout.bytes()
+
+
 @pytest.mark.posix
 def test_bash_small_output_is_not_truncated(tmp_path: Path) -> None:
     output, data = asyncio.run(run_bash(tmp_path, {"command": "echo out; echo err >&2"}))

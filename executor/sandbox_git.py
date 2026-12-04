@@ -30,6 +30,7 @@ import zlib
 from pathlib import Path
 
 from .atomic_io import atomic_write_bytes
+from .paths import OUTPUT_DIRECTORY
 from .staging import Snapshot
 
 GIT = "git"
@@ -69,7 +70,7 @@ SAFE_OPTIONS = (
 )
 _AUTHOR = b"Euesto <euesto@localhost>"
 # Harness-owned paths in staging that git should not report as untracked work.
-LOCAL_EXCLUDES = b".euesto-output/\n"
+LOCAL_EXCLUDES = f"{OUTPUT_DIRECTORY}/\n".encode()
 
 
 def seed_repository(
